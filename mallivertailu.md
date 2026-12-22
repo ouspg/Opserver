@@ -46,13 +46,12 @@ CREATE TABLE TutkimusMalli (                  -- yksi rivi = yksi malliasetelma
   Malli varchar(120) NOT NULL,                -- OpenRouter-id, esim. "openai/gpt-oss-120b"
   Ajatteluponnistus varchar(16) DEFAULT NULL, -- NULL = mallin oletus (ei lähetetä)
   Lampotila decimal(3,2) DEFAULT NULL,        -- NULL = tarjoajan oletus (ei lähetetä)
-  Nimi varchar(80) NOT NULL,                  -- näyttönimi, oletus "malli · ponnistus · T"
+  Nimi varchar(200) NOT NULL,                 -- "malli · ponnistus · T0.7" (vain poikkeavat)
   Jarjestys int NOT NULL DEFAULT 0,           -- 0 = ensisijainen
-  UNIQUE KEY (TID, Malli, Ajatteluponnistus, Lampotila),
-  UNIQUE KEY (TID, Nimi),
+  UNIQUE KEY (TID, Nimi),                     -- NULL-sarakkeet eivät kelpaa UNIQUE-avaimeen
   FOREIGN KEY (TID) REFERENCES Tutkimus(TID) ON DELETE CASCADE
 );
-ALTER TABLE Tutkimus ADD COLUMN RaporttiKaikilla tinyint(1) NOT NULL DEFAULT 0;  -- ks. luku 8
+-- vaiheessa 8: ALTER TABLE Tutkimus ADD COLUMN RaporttiKaikilla tinyint(1) NOT NULL DEFAULT 0
 ```
 
 - Mallikohtaisia asetuksia ovat malli-id, ajatteluponnistus ja lämpötila. **Eräkoko on yhteinen**
@@ -62,10 +61,12 @@ ALTER TABLE Tutkimus ADD COLUMN RaporttiKaikilla tinyint(1) NOT NULL DEFAULT 0; 
   Vanhan asetelman voi poistaa, jolloin sen tulokset poistuvat (CASCADE). CLIUI kysyy vahvistuksen.
 - Kaikki mallikohtaiset tulostaulut viittaavat `TMID`:hen (FK, ON DELETE CASCADE). Malli-id:tä ei
   käytetä avaimena, koska sama malli voi esiintyä useassa asetelmassa.
-- Migraatio luo olemassa oleville tutkimuksille asetelman yleisimmästä jo käytetystä mallista
-  (`Kurssiluokitus`/`Vastaukset`.`Malli`, ponnistus ja lämpötila NULL). Tämä vastaa nykyistä ajoa,
-  jossa lämpötilaa ei lähetetä ja ponnistus tuli `.env`:stä, joten CLIUI pyytää tarkistamaan ponnistuksen.
-  SQL ei näe `.env`:iä. Jos tutkimuksella ei ole vielä LLM-rivejä, CLIUI kysyy mallin ennen ensimmäistä ajoa.
+- Migraatio 027 (toteutettu, PR #151) antaa jokaiselle olemassa olevalle tutkimukselle tuotannon
+  nykyiset asetukset: `google/gemini-3.1-flash-lite`, ponnistus `low`, lämpötila NULL. Ajot jatkuvat
+  siis samoin. Arvot on kirjoitettu migraatioon, koska SQL ei näe `.env`:iä. Yleisintä datan mallia ei
+  käytetä, koska se voisi vaihtaa uudelleenajojen mallin. Tulosrivien todellinen malli on niiden
+  omassa `Malli`-sarakkeessa. Vaiheen 2 `LlmLuokitus`-täytön pitää liittää vanhat rivit asetelmaan
+  rivin `Malli`-arvon mukaan, ja tarvittaessa sitä varten luodaan oma historia-asetelma.
 - **Ensisijainen malli** (`Jarjestys = 0`) tekee yhteiset apukutsut, joita ei vertailla:
   listasynonyymit (`raportti/listasynonyymit.py`) ja raportin vertailuosion proosan.
 - Yleisiksi (`.env`) jäävät: `LLM_PROVIDER`, `LLM_API_KEY`, tahdistus, rinnakkaisuus ja
@@ -74,7 +75,8 @@ ALTER TABLE Tutkimus ADD COLUMN RaporttiKaikilla tinyint(1) NOT NULL DEFAULT 0; 
 - `llm/kutsu.py`: `kysy(..., asetelma: dict)` on pakollinen parametri (malli, ponnistus, lämpötila),
   eikä malli enää tule ympäristöstä. `reasoning` ja `temperature` lähetetään vain, kun ne on asetettu.
   Backoff- ja tahdistustila pidetään malli-id-kohtaisena (`dict[malli]`), koska rajat ovat mallikohtaisia
-  eivätkä asetelmakohtaisia, jotta hidas ilmaismalli ei jarruta muita.
+  eivätkä asetelmakohtaisia, jotta hidas ilmaismalli ei jarruta muita. (Vaihe 1: yhteinen tila
+  säilyy, koska asetelmat ajetaan peräkkäin. Tila muutetaan mallikohtaiseksi vasta, jos asetelmia ajetaan rinnakkain.)
 - Apukutsut, joita ei vertailla (listasynonyymit), käyttävät ensisijaista asetelmaa.
 - `mallitiedot.tarkista_malli()` tarkistaa kaikki tutkimuksen mallit ennen ajoa.
 - **CLIUI** (`tutkimusnaytto.py` / `asetuksetnaytto.py`): tutkimuslomakkeessa on asetelmalista.
@@ -114,8 +116,7 @@ INSERTillä per kutsu kutsujan pääsäikeessä, eikä tietokantaa käytetä sä
   asetelmakohtaisia, joten uudelleenajo ajaa vain uuden asetelman puuttuvat rivit.
 - Toistoja (saman asetelman ajaminen useaan kertaan hajonnan mittaamiseksi) ei toteuteta ensimmäiseen
   versioon. Koska asetelma on vertailun yksikkö, toiston voi myöhemmin tehdä lisäämällä saman
-  asetelman uudelleen. Tätä varten `UNIQUE (TID, Malli, Ajatteluponnistus, Lampotila)` korvataan
-  silloin toistonumerolla.
+  asetelman uudelleen (silloin `Nimi`-uniikkiuteen lisätään toistonumero).
 
 ---
 
