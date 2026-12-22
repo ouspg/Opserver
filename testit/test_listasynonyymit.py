@@ -75,7 +75,7 @@ class TestSuodataParit:
 class TestKysyErissa:
     def test_viesti_sisaltaa_kysymyksen_arvot_ja_maarat(self):
         with patch("raportti.listasynonyymit.kutsu.kysy", return_value='{"yhdistykset": []}') as kysy:
-            ls.kysy_erissa("Opetusmenetelmät?", {"Luennot": 30, "luento": 1}, "J")
+            ls.kysy_erissa("Opetusmenetelmät?", {"Luennot": 30, "luento": 1}, "J", {"Malli": "m"})
         viesti, jarjestelma = kysy.call_args[0][:2]
         assert "Opetusmenetelmät?" in viesti and '["Luennot", 30]' in viesti and '["luento", 1]' in viesti
         assert jarjestelma == "J" and kysy.call_args.kwargs["json_muoto"] is True
@@ -84,7 +84,7 @@ class TestKysyErissa:
     def test_isot_joukot_pilkotaan_aakkosjarjestyksessa(self):
         maarat = {f"arvo{i:04d}": 1 for i in range(ls.ERAKOKO + 5)}
         with patch("raportti.listasynonyymit.kutsu.kysy", return_value='{"yhdistykset": []}') as kysy:
-            parit, virheet = ls.kysy_erissa("K", maarat, "J")
+            parit, virheet = ls.kysy_erissa("K", maarat, "J", {"Malli": "m"})
         assert kysy.call_count == 2 and virheet == 0
         assert '"arvo0000"' in kysy.call_args_list[0][0][0]
         assert f'"arvo{ls.ERAKOKO:04d}"' in kysy.call_args_list[1][0][0]
@@ -94,13 +94,13 @@ class TestKysyErissa:
         vastaukset = iter(['{"yhdistykset": [{"kohde": "a00", "lah',          # katkesi
                            _vastaus(("a00", ["a01"])), _vastaus(("a20", ["a21"]))])
         with patch("raportti.listasynonyymit.kutsu.kysy", side_effect=lambda *a, **k: next(vastaukset)) as kysy:
-            parit, virheet = ls.kysy_erissa("K", maarat, "J")
+            parit, virheet = ls.kysy_erissa("K", maarat, "J", {"Malli": "m"})
         assert kysy.call_count == 3 and virheet == 0
         assert parit == [("a01", "a00"), ("a21", "a20")]
 
     def test_pienikin_era_epaonnistuu_lasketaan_virheeksi(self):
         with patch("raportti.listasynonyymit.kutsu.kysy", return_value="roskaa"):
-            parit, virheet = ls.kysy_erissa("K", {"a": 1, "b": 2}, "J")
+            parit, virheet = ls.kysy_erissa("K", {"a": 1, "b": 2}, "J", {"Malli": "m"})
         assert parit == [] and virheet == 1
 
 
@@ -110,6 +110,7 @@ class TestSynonyymiehdotukset:
              patch("raportti.listasynonyymit.mallit.hae_lista_paatokset", return_value=list(paatokset)), \
              patch("raportti.listasynonyymit.mallit.hae_llm_kasitellyt", return_value=kasitellyt or {}), \
              patch("raportti.listasynonyymit.lue_kehote", return_value="KEHOTE"), \
+             patch("raportti.listasynonyymit.mallit.vaadi_ensisijainen_asetelma", return_value={"Malli": "m"}), \
              patch("raportti.listasynonyymit.kutsu.kysy", return_value=vastaus) as kysy:
             return ls.synonyymiehdotukset(1, [KYSYMYS]), kysy
 

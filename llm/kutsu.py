@@ -1,4 +1,5 @@
-"""Ohut LLM-kääre — toimittaja vaihdetaan .env:n LLM_*-muuttujilla.
+"""Ohut LLM-kääre — palveluntarjoaja .env:n LLM_PROVIDER/LLM_API_KEY:llä, malli
+tutkimuksen malliasetelmasta (TutkimusMalli: malli + ajatteluponnistus + lämpötila).
 
 Käyttää OpenAI-yhteensopivaa chat completions -rajapintaa, joten mikä tahansa
 sellaista tarjoava palvelu (OpenRouter, OpenAI, paikallinen palvelin) käy.
@@ -9,6 +10,7 @@ import time
 import requests
 from dotenv import load_dotenv
 from llm import asetukset
+from tietokanta import malliasetelmat
 
 load_dotenv()
 
@@ -44,8 +46,8 @@ _edellinen_pyynto = 0.0
 _viimeisin_kaytto: dict = {}
 
 
-def hae_malli() -> str:
-    """Palauttaa käytössä olevan LLM-mallin nimen."""
+def hae_oletusmalli() -> str:
+    """.env:n LLM_MODEL: uuden tutkimuksen oletusmalli (ei käytetä kutsuissa)."""
     return os.environ.get("LLM_MODEL", "")
 
 
@@ -118,8 +120,13 @@ def _rakenna_viestit(viesti: str, jarjestelma: str, vakaa_prefix: str | None) ->
 
 
 def kysy(viesti: str, jarjestelma: str = "", json_muoto: bool = False,
-         vakaa_prefix: str | None = None, rajaton: bool = False) -> str:
+         vakaa_prefix: str | None = None, rajaton: bool = False, *,
+         asetelma: dict, vaihe: str = "apu") -> str:
     """Lähettää viestin LLM:lle ja palauttaa vastauksen tekstinä.
+
+    asetelma: TutkimusMalli-rivi (Malli, Ajatteluponnistus, Lampotila; TID+TMID
+    kirjanpitoon). NULL-asetus = mallin/tarjoajan oletus, ei lähetetä. Jos
+    asetelmassa on TID, kutsu kirjataan LlmKutsu-tauluun vaiheella `vaihe`.
 
     json_muoto=True lisää response_format: json_object pyyntöön, jolloin
     malli pakotetaan API-tasolla palauttamaan kelvollinen JSON-objekti.
@@ -131,14 +138,44 @@ def kysy(viesti: str, jarjestelma: str = "", json_muoto: bool = False,
     rajaton=True jättää max_tokens-rajan pois (mallin oma yläraja) ja pidentää
     aikakatkaisua — harvoille kutsuille, joiden vastaus voi olla pitkä.
     """
-    global _viive_s, _viimeisin_kaytto
     perus_url = os.environ.get("LLM_PROVIDER")
     api_avain = os.environ.get("LLM_API_KEY")
-    malli = hae_malli()
-    if not (perus_url and api_avain and malli):
-        raise EnvironmentError(
-            "LLM_PROVIDER, LLM_API_KEY tai LLM_MODEL puuttuu .env-tiedostosta"
-        )
+    malli = asetelma.get("Malli") or ""
+    if not (perus_url and api_avain):
+        raise EnvironmentError("LLM_PROVIDER tai LLM_API_KEY puuttuu .env-tiedostosta")
+    if not malli:
+        raise EnvironmentError("Malliasetelmasta puuttuu malli")
+    alku = time.monotonic()
+    tiedot: dict = {}
+    try:
+        sisalto = _laheta(perus_url, api_avain, malli, viesti, jarjestelma, json_muoto,
+                          vakaa_prefix, rajaton, asetelma, tiedot)
+    except Exception:
+        _kirjaa(asetelma, vaihe, False, alku, tiedot)
+        raise
+    _kirjaa(asetelma, vaihe, True, alku, tiedot)
+    return sisalto
+
+
+def _kirjaa(asetelma: dict, vaihe: str, onnistui: bool, alku: float, tiedot: dict) -> None:
+    """LlmKutsu-rivi tutkimuksen kutsuille. Kirjanpidon virhe ei kaada LLM-ajoa:
+    menetetty tilastorivi on pienempi haitta kuin keskeytynyt eräajo."""
+    if not asetelma.get("TID"):
+        return
+    try:
+        malliasetelmat.kirjaa_llm_kutsu(
+            asetelma["TID"], asetelma.get("TMID"), asetelma["Malli"], vaihe, onnistui,
+            int((time.monotonic() - alku) * 1000),
+            kaytto=tiedot.get("kaytto"), tarjoaja=tiedot.get("tarjoaja"))
+    except Exception as e:  # ponytail: vain varoitus; kirjanpito on toissijaista
+        print(f"VAROITUS: LLM-kutsun kirjaus epäonnistui: {e}")
+
+
+def _laheta(perus_url: str, api_avain: str, malli: str, viesti: str, jarjestelma: str,
+            json_muoto: bool, vakaa_prefix: str | None, rajaton: bool, asetelma: dict,
+            tiedot: dict) -> str:
+    """Pyyntö uusintayrityksineen; täyttää tiedot-dictiin usage/provider-tiedot."""
+    global _viive_s, _viimeisin_kaytto
     _tahdista(malli)
     for _ in range(_MAX_YRITYKSET):
         with _lukko:
@@ -151,12 +188,14 @@ def kysy(viesti: str, jarjestelma: str = "", json_muoto: bool = False,
         }
         if not rajaton:
             runko["max_tokens"] = asetukset.lue_int("LLM_MAX_TOKENIT", _MAX_TOKENIT)
-        # Ajattelutokenit laskutetaan ulostulohintaan — seulonta on luokittelu-,
-        # ei päättelytehtävä, joten "low" leikkaa kulun ilman laatuhaittaa.
-        # Tyhjä/puuttuva = mallin oma oletus (OpenRouterin yhtenäinen parametri).
-        ponnistus = os.environ.get("LLM_REASONING_EFFORT", "").strip()
-        if ponnistus:
-            runko["reasoning"] = {"effort": ponnistus}
+        # Ajatteluponnistus ja lämpötila ovat asetelman koeasetelmamuuttujia;
+        # NULL = mallin oma oletus (OpenRouterin yhtenäinen reasoning-parametri).
+        if asetelma.get("Ajatteluponnistus"):
+            runko["reasoning"] = {"effort": asetelma["Ajatteluponnistus"]}
+        if asetelma.get("Lampotila") is not None:
+            runko["temperature"] = asetelma["Lampotila"]
+        if "openrouter" in perus_url:
+            runko["usage"] = {"include": True}  # usage.cost kustannuskirjanpitoon
         if json_muoto:
             runko["response_format"] = {"type": "json_object"}
             # Reititä vain tarjoajille jotka oikeasti tukevat response_formatia —
@@ -192,6 +231,8 @@ def kysy(viesti: str, jarjestelma: str = "", json_muoto: bool = False,
             finish = valinnat[0].get("finish_reason", "?")
             raise ValueError(f"LLM palautti tyhjän vastauksen (finish_reason: {finish})")
         kaytto = dict(data.get("usage") or {})
+        tiedot["kaytto"] = dict(kaytto)
+        tiedot["tarjoaja"] = data.get("provider")
         kaytto["finish_reason"] = valinnat[0].get("finish_reason")
         with _lukko:
             _viimeisin_kaytto = kaytto

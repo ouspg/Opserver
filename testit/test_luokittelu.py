@@ -6,6 +6,9 @@ import pytest
 from luokittelu import metasuodatus, llmluokittelu
 
 
+
+pytestmark = pytest.mark.usefixtures("oletusasetelma")
+
 @contextmanager
 def _aseta_riveittain(kohde, mallilla=True):
     """Patchaa aseta_luokitukset ja purkaa erän rivikohtaisiksi kutsuiksi
@@ -146,7 +149,7 @@ class TestLlmluokittelu:
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet",
                    side_effect=[kandidaatit, []]) as mock_hae, \
-             patch("luokittelu.llmluokittelu.kutsu.kysy", return_value=self.LLM_VASTAUS), \
+             patch("llm.kutsu.kysy", return_value=self.LLM_VASTAUS), \
              _aseta_riveittain("luokittelu.llmluokittelu.mallit.aseta_luokitukset") as mock_aseta, \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             mukana, hylätty, luokittelematta = llmluokittelu.aja(tutkimus)
@@ -174,7 +177,7 @@ class TestLlmluokittelu:
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet",
                    side_effect=[kandidaatit, []]), \
              patch("luokittelu.llmluokittelu.erakoko", return_value=2), \
-             patch("luokittelu.llmluokittelu.kutsu.kysy", return_value=vastaus), \
+             patch("llm.kutsu.kysy", return_value=vastaus), \
              patch("luokittelu.llmluokittelu.mallit.aseta_luokitukset"), \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             llmluokittelu.aja(tutkimus)
@@ -202,7 +205,7 @@ class TestLlmluokittelu:
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet",
                    side_effect=[kandidaatit, []]), \
              patch("luokittelu.llmluokittelu.erakoko", return_value=2), \
-             patch("luokittelu.llmluokittelu.kutsu.kysy", side_effect=kysy), \
+             patch("llm.kutsu.kysy", side_effect=kysy), \
              patch("luokittelu.llmluokittelu.mallit.aseta_luokitukset"), \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             llmluokittelu.aja(tutkimus, cb)
@@ -219,7 +222,7 @@ class TestLlmluokittelu:
         with patch("luokittelu.llmluokittelu.mallit.hae_kurssit_idlla",
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", return_value=kandidaatit), \
-             patch("luokittelu.llmluokittelu.kutsu.kysy") as mock_kysy, \
+             patch("llm.kutsu.kysy") as mock_kysy, \
              _aseta_riveittain("luokittelu.llmluokittelu.mallit.aseta_luokitukset") as mock_aseta, \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             mukana, hylätty, luokittelematta = llmluokittelu.aja(tutkimus)
@@ -238,7 +241,7 @@ class TestLlmluokittelu:
         with patch("luokittelu.llmluokittelu.mallit.hae_kurssit_idlla",
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", return_value=kandidaatit), \
-             patch("luokittelu.llmluokittelu.kutsu.kysy", return_value="ei kelvollista jsonia"), \
+             patch("llm.kutsu.kysy", return_value="ei kelvollista jsonia"), \
              _aseta_riveittain("luokittelu.llmluokittelu.mallit.aseta_luokitukset") as mock_aseta, \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             mukana, hylätty, luokittelematta = llmluokittelu.aja(tutkimus)
@@ -267,7 +270,7 @@ class TestLlmluokittelu:
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet",
                    side_effect=[kandidaatit, []]), \
-             patch("luokittelu.llmluokittelu.kutsu.kysy", return_value=self.LLM_VASTAUS), \
+             patch("llm.kutsu.kysy", return_value=self.LLM_VASTAUS), \
              patch("luokittelu.llmluokittelu.mallit.aseta_luokitukset"), \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             llmluokittelu.aja(tutkimus, edistyminen_cb=lambda *a: kutsut.append(a))
@@ -289,7 +292,7 @@ class TestLlmluokittelu:
         with patch("luokittelu.llmluokittelu.mallit.hae_kurssit_idlla",
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", return_value=kandidaatit), \
-             patch("luokittelu.llmluokittelu.kutsu.kysy", return_value="ei kelvollista jsonia"), \
+             patch("llm.kutsu.kysy", return_value="ei kelvollista jsonia"), \
              patch("luokittelu.llmluokittelu.mallit.aseta_luokitukset"), \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             llmluokittelu.aja(tutkimus, edistyminen_cb=lambda *a: kutsut.append(a))
@@ -308,7 +311,7 @@ class TestLlmluokittelu:
         with patch("luokittelu.llmluokittelu.mallit.hae_kurssit_idlla",
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", return_value=kandidaatit), \
-             patch("luokittelu.llmluokittelu.kutsu.kysy", return_value="ei kelvollista jsonia"), \
+             patch("llm.kutsu.kysy", return_value="ei kelvollista jsonia"), \
              patch("luokittelu.llmluokittelu.mallit.aseta_luokitukset"), \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             llmluokittelu.aja(tutkimus, edistyminen_cb=lambda *a: kutsut.append(a))
@@ -332,7 +335,7 @@ class TestLlmluokittelu:
              patch("luokittelu.llmluokittelu.mallit.hae_kurssit_idlla",
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", side_effect=[kandidaatit, []]), \
-             patch("luokittelu.llmluokittelu.kutsu.kysy", return_value=vain_id1), \
+             patch("llm.kutsu.kysy", return_value=vain_id1), \
              patch("luokittelu.llmluokittelu.mallit.aseta_luokitukset"), \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             llmluokittelu.aja(tutkimus, edistyminen_cb=lambda *a: kutsut.append(a))
@@ -351,7 +354,7 @@ class TestLlmluokittelu:
         with patch("luokittelu.llmluokittelu.mallit.hae_kurssit_idlla",
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", side_effect=[kandidaatit, []]), \
-             patch("luokittelu.llmluokittelu.kutsu.kysy", return_value=vastaus), \
+             patch("llm.kutsu.kysy", return_value=vastaus), \
              _aseta_riveittain("luokittelu.llmluokittelu.mallit.aseta_luokitukset") as mock_aseta, \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             mukana, _, _ = llmluokittelu.aja(tutkimus, edistyminen_cb=lambda *a: kutsut.append(a))
@@ -374,7 +377,7 @@ class TestLlmluokittelu:
              patch("luokittelu.llmluokittelu.mallit.hae_kurssit_idlla",
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", return_value=kandidaatit), \
-             patch("luokittelu.llmluokittelu.kutsu.kysy", return_value=yksi), \
+             patch("llm.kutsu.kysy", return_value=yksi), \
              _aseta_riveittain("luokittelu.llmluokittelu.mallit.aseta_luokitukset") as mock_aseta, \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             # Callback pyytää heti keskeytystä (palauttaa True ensimmäisellä kutsulla)
@@ -408,7 +411,7 @@ class TestLlmluokittelu:
              patch("luokittelu.llmluokittelu.mallit.hae_kurssit_idlla",
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", side_effect=[kandidaatit, []]), \
-             patch("luokittelu.llmluokittelu.kutsu.kysy", return_value=self.LLM_VASTAUS), \
+             patch("llm.kutsu.kysy", return_value=self.LLM_VASTAUS), \
              patch("luokittelu.llmluokittelu.mallit.aseta_luokitukset"), \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             llmluokittelu.aja(tutkimus)

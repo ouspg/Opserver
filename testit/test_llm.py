@@ -12,6 +12,11 @@ _ENV = {
 }
 
 
+def _kysy(*args, asetelma=None, **kwargs):
+    """kysy() ympäristön LLM_MODEL-mallin asetelmalla (testit vaihtavat mallia envillä)."""
+    return kutsu.kysy(*args, asetelma=asetelma or {"Malli": os.environ["LLM_MODEL"]}, **kwargs)
+
+
 class TestKysy:
     @pytest.fixture(autouse=True)
     def uni(self):
@@ -35,7 +40,7 @@ class TestKysy:
     def test_kysy_lahettaa_openai_muotoisen_pyynnon(self):
         with patch.dict(os.environ, _ENV), \
              patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("vastausteksti")) as mock_post:
-            tulos = kutsu.kysy("kysymys", jarjestelma="ohje")
+            tulos = _kysy("kysymys", jarjestelma="ohje")
         assert tulos == "vastausteksti"
         args, kwargs = mock_post.call_args
         assert args[0] == "https://openrouter.ai/api/v1/chat/completions"
@@ -49,8 +54,8 @@ class TestKysy:
     def test_rajaton_jattaa_max_tokens_pois_ja_pidentaa_aikakatkaisua(self):
         with patch.dict(os.environ, _ENV), \
              patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")) as mock_post:
-            kutsu.kysy("kysymys")
-            kutsu.kysy("kysymys", rajaton=True)
+            _kysy("kysymys")
+            _kysy("kysymys", rajaton=True)
         oletus, rajaton = mock_post.call_args_list
         assert "max_tokens" in oletus.kwargs["json"]
         assert "max_tokens" not in rajaton.kwargs["json"]
@@ -59,7 +64,7 @@ class TestKysy:
     def test_kysy_kayttaa_oletusjarjestelmakehotetta(self):
         with patch.dict(os.environ, _ENV), \
              patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")) as mock_post:
-            kutsu.kysy("kysymys")
+            _kysy("kysymys")
         jarjestelma = mock_post.call_args.kwargs["json"]["messages"][0]
         assert jarjestelma["role"] == "system"
         assert jarjestelma["content"]  # ei tyhjä
@@ -69,7 +74,7 @@ class TestKysy:
         viesti = prefix + '[{"id": 1}]'
         with patch.dict(os.environ, _ENV), \
              patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")) as mock_post:
-            kutsu.kysy(viesti, jarjestelma="ohje", vakaa_prefix=prefix)
+            _kysy(viesti, jarjestelma="ohje", vakaa_prefix=prefix)
         viestit = mock_post.call_args.kwargs["json"]["messages"]
         # Järjestelmäkehote kakutettuna
         assert viestit[0]["content"][0]["cache_control"] == {"type": "ephemeral"}
@@ -85,7 +90,7 @@ class TestKysy:
         # Taaksepäin yhteensopiva: ei välimuistimerkintöjä, sisältö pelkkä merkkijono
         with patch.dict(os.environ, _ENV), \
              patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")) as mock_post:
-            kutsu.kysy("kysymys", jarjestelma="ohje")
+            _kysy("kysymys", jarjestelma="ohje")
         viestit = mock_post.call_args.kwargs["json"]["messages"]
         assert viestit[0]["content"] == "ohje"
         assert viestit[1]["content"] == "kysymys"
@@ -93,7 +98,7 @@ class TestKysy:
     def test_kysy_vaatii_konfiguraation(self):
         tyhja = {avain: "" for avain in _ENV}
         with patch.dict(os.environ, tyhja), pytest.raises(EnvironmentError):
-            kutsu.kysy("kysymys")
+            _kysy("kysymys")
 
     # --- slow start -viivesäätö ---
 
@@ -101,7 +106,7 @@ class TestKysy:
         kutsu._viive_s = 4.0
         with patch.dict(os.environ, _ENV), \
              patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")):
-            kutsu.kysy("kysymys")
+            _kysy("kysymys")
         uni.assert_called_once_with(4.0)
         assert kutsu._viive_s == 2.0
 
@@ -110,7 +115,7 @@ class TestKysy:
         vastaukset = [self._mock_429(), self._mock_429(), self._mock_vastaus("ok")]
         with patch.dict(os.environ, _ENV), \
              patch("llm.kutsu.requests.post", side_effect=vastaukset) as mock_post:
-            tulos = kutsu.kysy("kysymys")
+            tulos = _kysy("kysymys")
         assert tulos == "ok"
         assert mock_post.call_count == 3
         # viive: 1.0 -> 2.0 -> 4.0 (kaksi 429:ää), onnistuminen puolittaa -> 2.0
@@ -122,7 +127,7 @@ class TestKysy:
         vastaukset = [self._mock_429(), self._mock_vastaus("ok")]
         with patch.dict(os.environ, _ENV), \
              patch("llm.kutsu.requests.post", side_effect=vastaukset):
-            kutsu.kysy("kysymys")
+            _kysy("kysymys")
         assert kutsu._viive_s == kutsu._ALKUVIIVE_S / 2
 
     def test_viive_ei_ylita_maksimia(self, uni):
@@ -130,14 +135,14 @@ class TestKysy:
         vastaukset = [self._mock_429(), self._mock_vastaus("ok")]
         with patch.dict(os.environ, _ENV), \
              patch("llm.kutsu.requests.post", side_effect=vastaukset):
-            kutsu.kysy("kysymys")
+            _kysy("kysymys")
         assert kutsu._viive_s == kutsu._MAKSIMIVIIVE_S / 2
 
     def test_liian_monta_429_nostaa_virheen(self, uni):
         with patch.dict(os.environ, _ENV), \
              patch("llm.kutsu.requests.post", return_value=self._mock_429()) as mock_post:
             with pytest.raises(RuntimeError):
-                kutsu.kysy("kysymys")
+                _kysy("kysymys")
         assert mock_post.call_count == kutsu._MAX_YRITYKSET
 
     def test_kysy_rinnakkaisilla_saikeilla_ei_lukkiudu(self, uni):
@@ -148,7 +153,7 @@ class TestKysy:
 
         def aja():
             try:
-                tulokset.append(kutsu.kysy("kysymys"))
+                tulokset.append(_kysy("kysymys"))
             except Exception as e:  # pragma: no cover
                 virheet.append(e)
 
@@ -173,7 +178,7 @@ class TestKysy:
         with patch.dict(os.environ, env), \
              patch("llm.kutsu.time.monotonic", return_value=101.0), \
              patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")):
-            kutsu.kysy("kysymys")
+            _kysy("kysymys")
         # kulunut 1.0 s, free-väli 3.5 s → nukutaan loppuosa 2.5 s
         uni.assert_called_once_with(kutsu._TAHDISTUS_FREE_S - 1.0)
 
@@ -185,7 +190,7 @@ class TestKysy:
         with patch.dict(os.environ, env), \
              patch("llm.kutsu.time.monotonic", return_value=100.0), \
              patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")):
-            kutsu.kysy("kysymys")
+            _kysy("kysymys")
         uni.assert_called_once_with(kutsu._TAHDISTUS_MAKSU_S)
 
     def test_tahdistus_ohitetaan_jos_aikaa_kulunut(self, uni):
@@ -196,7 +201,7 @@ class TestKysy:
         with patch.dict(os.environ, env), \
              patch("llm.kutsu.time.monotonic", return_value=200.0), \
              patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")):
-            kutsu.kysy("kysymys")
+            _kysy("kysymys")
         uni.assert_not_called()
 
     def test_free_vali_on_suurempi_kuin_maksullinen(self):
@@ -221,7 +226,7 @@ class TestKysy:
         }
         with patch.dict(os.environ, _ENV), \
              patch("llm.kutsu.requests.post", return_value=vastaus):
-            kutsu.kysy("kysymys")
+            _kysy("kysymys")
         kaytto = kutsu.hae_viimeisin_kaytto()
         assert kaytto["prompt_tokens"] == 100
         assert kaytto["completion_tokens"] == 50
@@ -230,21 +235,82 @@ class TestKysy:
     def test_viimeisin_kaytto_puuttuva_usage_ei_kaada(self):
         with patch.dict(os.environ, _ENV), \
              patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")):
-            kutsu.kysy("kysymys")
+            _kysy("kysymys")
         kaytto = kutsu.hae_viimeisin_kaytto()
         assert kaytto["finish_reason"] is None
         assert "completion_tokens" not in kaytto
 
-    # --- ajattelubudjetti (LLM_REASONING_EFFORT) ---
+    # --- asetelma: ponnistus, lämpötila, kirjanpito ---
 
-    def test_ajattelutaso_lahetetaan_kun_asetettu(self):
-        with patch.dict(os.environ, {**_ENV, "LLM_REASONING_EFFORT": "low"}), \
-             patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")) as mock_post:
-            kutsu.kysy("kysymys")
-        assert mock_post.call_args.kwargs["json"]["reasoning"] == {"effort": "low"}
-
-    def test_ajattelutaso_puuttuu_kun_ei_asetettu(self):
+    def test_ajattelutaso_lahetetaan_asetelmasta(self):
         with patch.dict(os.environ, _ENV), \
              patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")) as mock_post:
-            kutsu.kysy("kysymys")
+            _kysy("kysymys", asetelma={"Malli": "m", "Ajatteluponnistus": "low"})
+        assert mock_post.call_args.kwargs["json"]["reasoning"] == {"effort": "low"}
+        assert mock_post.call_args.kwargs["json"]["model"] == "m"
+
+    def test_oletusasetukset_jatetaan_lahettamatta(self):
+        """NULL-ponnistus/-lämpötila = mallin oletus; .env:n vanha LLM_REASONING_EFFORT ei vaikuta."""
+        with patch.dict(os.environ, {**_ENV, "LLM_REASONING_EFFORT": "low"}), \
+             patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")) as mock_post:
+            _kysy("kysymys", asetelma={"Malli": "m", "Ajatteluponnistus": None, "Lampotila": None})
         assert "reasoning" not in mock_post.call_args.kwargs["json"]
+        assert "temperature" not in mock_post.call_args.kwargs["json"]
+
+    def test_lampotila_lahetetaan_myos_nollana(self):
+        with patch.dict(os.environ, _ENV), \
+             patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")) as mock_post:
+            _kysy("kysymys", asetelma={"Malli": "m", "Lampotila": 0.0})
+        assert mock_post.call_args.kwargs["json"]["temperature"] == 0.0
+
+    def test_openrouter_pyytaa_kustannustiedot(self):
+        with patch.dict(os.environ, _ENV), \
+             patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")) as mock_post:
+            _kysy("kysymys")
+        assert mock_post.call_args.kwargs["json"]["usage"] == {"include": True}
+
+    def test_muu_tarjoaja_ei_saa_openrouter_parametria(self):
+        with patch.dict(os.environ, {**_ENV, "LLM_PROVIDER": "https://api.openai.com/v1"}), \
+             patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")) as mock_post:
+            _kysy("kysymys")
+        assert "usage" not in mock_post.call_args.kwargs["json"]
+
+    def test_tyhja_malli_nostaa_virheen(self):
+        with patch.dict(os.environ, _ENV), pytest.raises(EnvironmentError):
+            _kysy("kysymys", asetelma={"Malli": ""})
+
+    def test_kutsu_kirjataan_tutkimuksen_asetelmalle(self):
+        vastaus = self._mock_vastaus("ok")
+        vastaus.json.return_value["usage"] = {"prompt_tokens": 10, "completion_tokens": 5, "cost": 0.01}
+        vastaus.json.return_value["provider"] = "Groq"
+        with patch.dict(os.environ, _ENV), \
+             patch("llm.kutsu.requests.post", return_value=vastaus), \
+             patch("llm.kutsu.malliasetelmat.kirjaa_llm_kutsu") as kirjaa:
+            _kysy("kysymys", asetelma={"TID": 3, "TMID": 7, "Malli": "m"}, vaihe="luokittelu")
+        kirjaa.assert_called_once()
+        a, k = kirjaa.call_args
+        assert a[:5] == (3, 7, "m", "luokittelu", True)
+        assert k["kaytto"]["cost"] == 0.01 and k["tarjoaja"] == "Groq"
+
+    def test_epaonnistunut_kutsu_kirjataan_ja_virhe_nousee(self):
+        virheellinen = MagicMock(status_code=500)
+        virheellinen.raise_for_status.side_effect = RuntimeError("500")
+        with patch.dict(os.environ, _ENV), \
+             patch("llm.kutsu.requests.post", return_value=virheellinen), \
+             patch("llm.kutsu.malliasetelmat.kirjaa_llm_kutsu") as kirjaa, \
+             pytest.raises(RuntimeError):
+            _kysy("kysymys", asetelma={"TID": 3, "TMID": 7, "Malli": "m"}, vaihe="arviointi")
+        assert kirjaa.call_args.args[4] is False
+
+    def test_ilman_tutkimusta_ei_kirjata(self):
+        with patch.dict(os.environ, _ENV), \
+             patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")), \
+             patch("llm.kutsu.malliasetelmat.kirjaa_llm_kutsu") as kirjaa:
+            _kysy("kysymys")
+        kirjaa.assert_not_called()
+
+    def test_kirjauksen_virhe_ei_kaada_kutsua(self):
+        with patch.dict(os.environ, _ENV), \
+             patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")), \
+             patch("llm.kutsu.malliasetelmat.kirjaa_llm_kutsu", side_effect=OSError("kanta alhaalla")):
+            assert _kysy("kysymys", asetelma={"TID": 1, "TMID": 1, "Malli": "m"}) == "ok"

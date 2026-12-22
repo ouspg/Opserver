@@ -51,10 +51,10 @@ def _kaiuta(viesti, *a, **k):
 def mockit():
     with patch("arviointi.testierat.llmarviointi._selvita_tyo", return_value=_tieto(4)), \
          patch("arviointi.testierat.testimallit.aseta_testivastaus") as aseta, \
-         patch("arviointi.testierat.kutsu.hae_malli", return_value="openai/gpt-oss-120b:free"), \
-         patch("arviointi.testierat.kutsu.hae_viimeisin_kaytto",
+         patch("arviointi.testierat.mallit.vaadi_ensisijainen_asetelma", return_value={"Malli": "openai/gpt-oss-120b:free"}), \
+         patch("llm.kutsu.hae_viimeisin_kaytto",
                return_value={"prompt_tokens": 1000, "completion_tokens": 1024, "finish_reason": "stop"}), \
-         patch("arviointi.testierat.kutsu.kysy", side_effect=_kaiuta):
+         patch("llm.kutsu.kysy", side_effect=_kaiuta):
         yield {"aseta": aseta}
 
 
@@ -104,9 +104,9 @@ def test_ei_tyota_palauttaa_tyhjan(tmp_path):
 def test_jasennys_epaonnistuu_merkitaan(tmp_path):
     with patch("arviointi.testierat.llmarviointi._selvita_tyo", return_value=_tieto(2)), \
          patch("arviointi.testierat.testimallit.aseta_testivastaus"), \
-         patch("arviointi.testierat.kutsu.hae_malli", return_value="m"), \
-         patch("arviointi.testierat.kutsu.hae_viimeisin_kaytto", return_value={"finish_reason": "length"}), \
-         patch("arviointi.testierat.kutsu.kysy", side_effect=lambda *a, **k: "ei json"):
+         patch("arviointi.testierat.mallit.vaadi_ensisijainen_asetelma", return_value={"Malli": "m"}), \
+         patch("llm.kutsu.hae_viimeisin_kaytto", return_value={"finish_reason": "length"}), \
+         patch("llm.kutsu.kysy", side_effect=lambda *a, **k: "ei json"):
         testierat.aja_testierat(_TUTKIMUS, erakoko=2, montako_era=1,
                                 tilastopolku=str(tmp_path / "t.jsonl"))
     tietue = json.loads((tmp_path / "t.jsonl").read_text(encoding="utf-8").strip())

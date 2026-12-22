@@ -160,7 +160,7 @@ def _aja_llm(stdscr, tutkimus: dict, vain_yksi_era: bool = False) -> None:
         if valinta != 0:
             return
 
-    if not llmvaihe.malli_kaytettavissa(stdscr):
+    if not llmvaihe.malli_kaytettavissa(stdscr, tutkimus):
         return
 
     otsikko_ajo = f"{otsikko} — {tutkimus['LuokittelunNimi']}"

@@ -68,7 +68,8 @@ def _viesti(kysymys: str, maarat: dict[str, int], arvot: list[str]) -> str:
             f"Arvot ja mainintojen määrät ({len(arvot)} kpl, muodossa [arvo, määrä]):\n{rivit}")
 
 
-def kysy_erissa(kysymys: str, maarat: dict[str, int], jarjestelma: str) -> tuple[list[tuple[str, str]], int]:
+def kysy_erissa(kysymys: str, maarat: dict[str, int], jarjestelma: str,
+                asetelma: dict) -> tuple[list[tuple[str, str]], int]:
     """Kysyy LLM:ltä synonyymit erissä. Palauttaa (parit, epäonnistuneiden erien määrä).
     Muut kuin jäsennysvirheet (verkko, puuttuva konfiguraatio) nousevat kutsujalle."""
     arvot = sorted(maarat, key=lambda a: (a.lower(), a))
@@ -78,7 +79,7 @@ def kysy_erissa(kysymys: str, maarat: dict[str, int], jarjestelma: str) -> tuple
         era = jono.pop(0)
         try:
             vastaus = kutsu.kysy(_viesti(kysymys, maarat, era), jarjestelma, json_muoto=True,
-                                  rajaton=True)
+                                  rajaton=True, asetelma=asetelma, vaihe="apu")
             parit.extend(jasenna_vastaus(vastaus))
         except ValueError:
             if len(era) > _MINIMIERA:
@@ -98,6 +99,7 @@ def synonyymiehdotukset(tid: int, kysymykset: list[dict], edistyminen=None
     maarat_kaikki = mallit.hae_lista_arvomaarat(tid, [k["KysID"] for k in kysymykset])
     pois = hylatyt(mallit.hae_lista_paatokset(tid))
     kasitellyt = mallit.hae_llm_kasitellyt(tid)
+    asetelma = mallit.vaadi_ensisijainen_asetelma(tid)  # apukutsu: ei vertailla
     ehdotukset, lahetetyt, virheet = [], {}, []
     for i, k in enumerate(kysymykset):
         kysid = k["KysID"]
@@ -106,7 +108,7 @@ def synonyymiehdotukset(tid: int, kysymykset: list[dict], edistyminen=None
             continue
         if edistyminen:
             edistyminen(i, len(kysymykset), k["Kysymys"])
-        parit, epaonnistuneet = kysy_erissa(k["Kysymys"], maarat, kehote)
+        parit, epaonnistuneet = kysy_erissa(k["Kysymys"], maarat, kehote, asetelma)
         if epaonnistuneet:
             virheet.append(f"Kysymys {k['nro']}: {epaonnistuneet} erää jäi jäsentymättä")
         else:

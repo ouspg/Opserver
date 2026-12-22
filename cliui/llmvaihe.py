@@ -26,11 +26,14 @@ class Vaihe:
     ei_eria: str                  # viesti kun testierässä ei ollut ajettavaa
 
 
-def malli_kaytettavissa(stdscr) -> bool:
-    """Esitarkistus ennen LLM-kutsuja: malli on saatavilla."""
+def malli_kaytettavissa(stdscr, tutkimus: dict) -> bool:
+    """Esitarkistus ennen LLM-kutsuja: tutkimuksella on asetelma ja sen mallit ovat saatavilla."""
     from llm import mallitiedot
+    from tietokanta import mallit
     try:
-        mallitiedot.tarkista_saatavuus()
+        mallit.vaadi_ensisijainen_asetelma(tutkimus["TID"])
+        for asetelma in mallit.hae_asetelmat(tutkimus["TID"]):
+            mallitiedot.tarkista_saatavuus(asetelma["Malli"])
         return True
     except Exception as e:
         nayta_viesti(stdscr, f"Mallia ei voi käyttää: {e}")
@@ -77,7 +80,7 @@ def _kysy_luvut(stdscr, otsikko: str, oletus_erakoko: str) -> tuple[int, int] | 
 def aja_testiera(stdscr, tutkimus: dict, vaihe: Vaihe) -> None:
     otsikko = f"LLM-testierä — {tutkimus['LuokittelunNimi']}"
     luvut = _kysy_luvut(stdscr, otsikko, vaihe.oletus_erakoko)
-    if luvut is None or not malli_kaytettavissa(stdscr):
+    if luvut is None or not malli_kaytettavissa(stdscr, tutkimus):
         return
     erakoko, montako = luvut
 

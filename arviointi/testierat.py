@@ -10,15 +10,15 @@ import random
 import time
 from datetime import datetime
 
-from tietokanta import testimallit
-from llm import kutsu, kurssimuoto, erakutsu
+from tietokanta import mallit, testimallit
+from llm import kurssimuoto, erakutsu
 from arviointi import llmarviointi
 
 TILASTOPOLKU = "testitulokset/arviointi_testierat.jsonl"
 
 
 def _mittaa_era(era: list[dict], arviointikehote: str, kysymykset: list[dict],
-                jarjestelma: str) -> tuple[dict, list[dict]]:
+                jarjestelma: str, asetelma: dict) -> tuple[dict, list[dict]]:
     """Lähettää yhden erän LLM:lle kuten tuotantoajo. Palauttaa (mittaustiedot, tulokset)."""
     vakaa_prefix = llmarviointi._vakaa_prefix(arviointikehote, kysymykset)
     viesti = erakutsu.rakenna_viesti(era, vakaa_prefix)
@@ -26,7 +26,7 @@ def _mittaa_era(era: list[dict], arviointikehote: str, kysymykset: list[dict],
     try:
         tulokset, jasennys = erakutsu.kysy_json(viesti, jarjestelma, vakaa_prefix,
                                                 llmarviointi._erittele_json, llmarviointi._UUSINTAOHJE,
-                                                json_muoto=True)
+                                                json_muoto=True, asetelma=asetelma, vaihe="arviointi")
     except Exception:
         tulokset, jasennys = [], "epaonnistui"
     kesto = time.monotonic() - alku
@@ -69,7 +69,8 @@ def aja_testierat(tutkimus: dict, erakoko: int, montako_era: int,
     arviointikehote = tieto["arviointikehote"]
     jarjestelma = tieto["jarjestelma"]
     kys_tiiviste = tieto["kys_tiiviste"]
-    malli = kutsu.hae_malli()
+    asetelma = mallit.vaadi_ensisijainen_asetelma(tid)
+    malli = asetelma["Malli"]
 
     # Satunnaisotos työn alla olevista kursseista ilman takaisinpanoa → sama
     # kurssi ei voi osua kahteen erään. Ryhmittely kysymysjoukon mukaan säilyy.
@@ -79,7 +80,7 @@ def aja_testierat(tutkimus: dict, erakoko: int, montako_era: int,
     erat = llmarviointi.rakenna_erat(tieto, erakoko)[:montako_era]
     tietueet = []
     for era_nro, (osa_kysymykset, era) in enumerate(erat, 1):
-        mittaus, tulokset = _mittaa_era(era, arviointikehote, osa_kysymykset, jarjestelma)
+        mittaus, tulokset = _mittaa_era(era, arviointikehote, osa_kysymykset, jarjestelma, asetelma)
 
         lahetetyt = {k["KID"] for k in era}
         _tallenna_testitulokset(tulokset, osa_kysymykset, ajo_id, erakoko, tid,
