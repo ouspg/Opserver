@@ -59,7 +59,7 @@ DB_USER=opserver
 DB_PASSWORD=$(salasana)
 WEBUI_AUTH_KAYTTAJA=demo
 WEBUI_AUTH_SALASANA=$(salasana)
-# Lisää tarvittaessa: LLM_PROVIDER, LLM_API_KEY, LLM_MODEL
+# Lisää tarvittaessa: LLM_PROVIDER, LLM_API_KEY, LLM_MODEL (uuden tutkimuksen oletusmalli)
 ENV
     echo "Luotiin .env satunnaisilla salasanoilla (WEBUI_AUTH_* näkyy siellä)."
 fi

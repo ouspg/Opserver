@@ -3,7 +3,8 @@ import os
 import re
 
 from tietokanta import mallit
-from cliui import kysymysnaytto
+from cliui import kysymysnaytto, malliasetelmanaytto
+from llm import kutsu
 from cliui.valikot import toimintovalikko, valitse_tutkimus, vahvista_kylla
 from cliui.apurit import piirra_otsikko, nayta_viesti, valitse_monivalinta
 from cliui.tekstikentta import lue_teksti
@@ -86,6 +87,11 @@ def _tutkimus_lomake(stdscr, otsikko: str, tutkimus: dict | None = None) -> dict
     arvot-sanakirjan tai None jos peruutettu."""
     t = tutkimus or {}
     kkid_alku = mallit.hae_tutkimuksen_korkeakoulut(t["TID"]) if tutkimus else []
+    oletusmalli = kutsu.hae_oletusmalli()
+    if tutkimus:
+        asetelmat_alku = mallit.hae_asetelmat(t["TID"])
+    else:
+        asetelmat_alku = [{"Malli": oletusmalli}] if oletusmalli else []
     pakollinen = lambda nimi: (lambda v: None if (v or "").strip() else f"{nimi} on pakollinen.")
     kentat = [
         {"avain": "nimi", "otsikko": "Tutkimuksen nimi", "arvo": t.get("LuokittelunNimi", ""),
@@ -111,6 +117,10 @@ def _tutkimus_lomake(stdscr, otsikko: str, tutkimus: dict | None = None) -> dict
         {"avain": "oppiainerajaus", "otsikko": "Oppiainerajaus", "arvo": t.get("Oppiainerajaus") or "",
          "muokkain": lambda s, v, a: _valitse_oppiaineet(s, a["korkeakoulut"], v),
          "esikatselu": lambda v: v or "(kaikki oppiaineet)"},
+        {"avain": "mallit", "otsikko": "Mallit (LLM-asetelmat)", "arvo": asetelmat_alku,
+         "muokkain": malliasetelmanaytto.muokkaa,
+         "esikatselu": malliasetelmanaytto.esikatselu,
+         "validoi": lambda v: None if v else "Valitse vähintään yksi malli."},
     ]
     return muokkaa_lomake(stdscr, otsikko, kentat)
 
@@ -124,6 +134,7 @@ def _lisaa(stdscr) -> None:
         arvot["tasorajaus"], arvot["oppiainerajaus"], arvot["arviointikehote"],
         arvot["raportointikehote"], verkkosivu=arvot["verkkosivu"])
     mallit.aseta_tutkimuksen_korkeakoulut(tid, arvot["korkeakoulut"])
+    mallit.aseta_asetelmat(tid, arvot["mallit"])
     piirra_otsikko(stdscr, "Lisää tutkimus")
     nayta_viesti(stdscr, f"Lisätty: {arvot['nimi']} ({arvot['slug']})")
 
@@ -161,6 +172,7 @@ def _muokkaa(stdscr) -> None:
         arvot["luokittelukehote"], arvot["tasorajaus"], arvot["oppiainerajaus"],
         arvot["arviointikehote"], arvot["raportointikehote"], verkkosivu=arvot["verkkosivu"])
     mallit.aseta_tutkimuksen_korkeakoulut(tutkimus["TID"], arvot["korkeakoulut"])
+    mallit.aseta_asetelmat(tutkimus["TID"], arvot["mallit"])
     piirra_otsikko(stdscr, "Muokkaa tutkimusta")
     nayta_viesti(stdscr, f"Päivitetty: {arvot['nimi']}")
 
