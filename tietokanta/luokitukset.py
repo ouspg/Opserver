@@ -14,7 +14,8 @@ def _luokittelemattomat_ehto(tid: int, tiiviste: str | None, tmid: int | None) -
 
     tmid annettuna (LLM-ajo) ehdokkaita ovat meta-suodatuksen hylkäämiä lukuun ottamatta
     kurssit, joilta puuttuu tämän asetelman päätös tai se on tehty eri kehotteella.
-    Tiivisteetön vanha päätös kelpaa. Ihmisen korjaamia ei ajeta uudelleen.
+    Tiivisteetön vanha päätös kelpaa. Ihmisen korjaamia ei ajeta uudelleen, ellei
+    meta-suodatuksen uusinta ole nollannut päätöstä (Mukana IS NULL).
     Vertailussa (useita asetelmia) säännöt ovat tiukemmat, jotta tulokset ovat vertailukelpoisia:
     myös ihmisen ratkaisemat ajetaan (niihin verrataan; lopullinen päätös ei muutu), ja
     päätöksen on oltava nykyisellä kehotteella ja asetelman omalla mallilla tehty.
@@ -41,7 +42,7 @@ def _luokittelemattomat_ehto(tid: int, tiiviste: str | None, tmid: int | None) -
           AND (ll.KID IS NULL
                OR (ll.Kehotetiiviste IS NOT NULL AND NOT (ll.Kehotetiiviste <=> %s))
                OR (tm.Vertailu AND (ll.Kehotetiiviste IS NULL OR NOT (ll.Malli <=> tm.Malli))))
-          AND (tm.Vertailu OR {ei_hitl}) AND {scope_where}
+          AND (tm.Vertailu OR kl.Mukana IS NULL OR {ei_hitl}) AND {scope_where}
         """, (tid, tid, tmid, tmid, tid, tiiviste, tid, *sp)
     if tiiviste is None:
         return f"{alku} WHERE (kl.KID IS NULL OR kl.Mukana IS NULL) AND {scope_where}", (tid, *sp)

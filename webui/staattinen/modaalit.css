@@ -98,6 +98,8 @@ td.perustelu {
 .perustelu-pylpyra.punainen { background: #b23b3b; }
 .perustelu-pylpyra.vihrea   { background: #2e7d4f; }
 .perustelu-pylpyra.harmaa   { background: #888; }
+.perustelu-pylpyra.keltainen { background: #9a5b00; }
+.llm-jakauma { border: none; font-family: inherit; }
 .perustelu-detalji {
   display: none;
   position: absolute;
@@ -247,6 +249,8 @@ td.arviointi-vastaus {
   flex: none;
 }
 
+#hitl-paatos.piilotettu { display: none; }  /* .lomake-kentta: display flex */
+
 /* HITL-toimintonappi Perustelu-sarakkeessa pylpyröiden alla. */
 .perustelu-toiminto { margin-top: 0.15rem; }
 
@@ -269,6 +273,15 @@ td.arviointi-vastaus {
 /* LLM-päätöksen hyväksyntä (peukutus): vaaleanvihreä rivi, haalea Hylkää. */
 .kurssi-rivi.hyvaksytty, td.hyvaksytty { background: #e8f8ee; }
 .kurssi-rivi.hyvaksytty:hover { background: #d4f5e0; }
+/* Mallit eri mieltä: odottaa ihmisen ratkaisua. */
+.kurssi-rivi.kiista { background: #fff4dc; }
+.kurssi-rivi.kiista:hover { background: #ffeac0; }
+.mallitaulu { font-size: 0.88rem; box-shadow: none; }
+.mallitaulu td { overflow-wrap: anywhere; vertical-align: top; }
+.mallitaulu th { position: static; }  /* sivun kiinnittyvä otsikko peittäisi modaalissa rivejä */
+.mallitaulu th, .mallitaulu td:nth-child(2) { white-space: nowrap; }
+.malli-mukaan { color: #1e8449; font-weight: 600; }
+.malli-pois { color: #c73050; font-weight: 600; }
 .nappi-haalea, .arvio-korjaa-nappi.nappi-haalea { background: #f4f4f4; border-color: #ccc; color: #999; }
 .arvio-korjaa-nappi.nappi-hyva { background: #f0fff4; border-color: #27ae60; }
 .peukku { cursor: help; }

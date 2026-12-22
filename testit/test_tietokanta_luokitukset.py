@@ -137,9 +137,9 @@ class TestKurssitLuokituksilla:
 class TestTilamaarat:
     def test_ryhmittelee_tiloittain(self, mock_yhteys):
         yht, kursori = mock_yhteys
-        kursori.fetchall.return_value = [(1, 74), (None, 2526), (0, 31112)]
+        kursori.fetchone.return_value = (74, 2526, 31112, 0)
         m = mallit.hae_tutkimuksen_tilamaarat(1)
-        assert m == {"mukana": 74, "odottaa": 2526, "hylätty": 31112}
+        assert m == {"mukana": 74, "odottaa": 2526, "hylätty": 31112, "kiistanalaiset": 0}
 
 
 class TestTutkimuksenTilanne:

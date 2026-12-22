@@ -75,6 +75,12 @@ def _ai_mukana(rivi: dict, korjaukset: list[dict]) -> bool | None:
     return (not korjaukset[0]["UusiTila"]) if korjaukset else rivi.get("Mukana")
 
 
+@reititin.get("/api/tutkimukset/{slug}/kurssit/{kid}/mallit")
+def api_mallien_paatokset(tutkimus: TutkimusSlugista, kid: int) -> list[dict]:
+    """Kurssin luokittelupäätökset malliasetelmittain (LLM k/N -merkin modaali)."""
+    return mallit.hae_mallien_paatokset(tutkimus["TID"], kid)
+
+
 class HitlPyynto(BaseModel):
     uusi_tila: bool
     perustelu: str

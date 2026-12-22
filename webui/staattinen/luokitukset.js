@@ -6,7 +6,7 @@ let tutkimus_luokitukset = [];
 let aktiivinen_tila = "mukana";
 
 let hitl_kid = null;
-let hitl_uusi_tila = null;
+let hitl_uusi_tila = null;  // null = mallien kiista: käyttäjä valitsee lomakkeella mukaan tai pois
 let hitl_kurssiniimi = "";
 
 // Luokitusten hiljainen päivitys (tallennuksen jälkeen): suodatin ja sivu säilyvät.
@@ -18,10 +18,22 @@ function avaaHitlModaali(kid, kurssiniimi, ai_perustelu, uusi_tila) {
   hitl_kid = kid;
   hitl_uusi_tila = uusi_tila;
   hitl_kurssiniimi = kurssiniimi;
-  const toiminto = uusi_tila ? "Sisällytä tutkimukseen" : "Poista tutkimuksesta";
+  const kiista = uusi_tila === null;
+  const toiminto = kiista ? "Ratkaise mallien kiista" : uusi_tila ? "Sisällytä tutkimukseen" : "Poista tutkimuksesta";
   document.getElementById("hitl-otsikko").textContent = `${toiminto}: ${kurssiniimi}`;
+  // Piilotettu pakollinen kenttä estäisi lähetyksen → disabled muissa kuin kiistoissa.
+  const paatos = document.getElementById("hitl-paatos");
+  paatos.disabled = !kiista;
+  paatos.classList.toggle("piilotettu", !kiista);
+  paatos.querySelectorAll("input").forEach((r) => (r.checked = false));
+  document.getElementById("hitl-perustelu-otsikko").textContent =
+    kiista ? "Perustelu ratkaisulle" : "Perustelu poiketa tekoälyn näkemyksestä";
   const aiOsio = document.getElementById("hitl-ai-perustelu-osio");
-  if (ai_perustelu) {
+  if (kiista) {
+    aiOsio.textContent = "Ladataan mallien päätöksiä…";
+    haeMallitaulu(kid).catch(() => "Mallien päätösten lataus epäonnistui — sulje ja yritä uudelleen.")
+      .then((html) => { if (hitl_kid === kid && hitl_uusi_tila === null) aiOsio.innerHTML = html; });
+  } else if (ai_perustelu) {
     aiOsio.innerHTML = `<strong>Tekoälyn perustelu:</strong> ${escapeHtml(ai_perustelu)}`;
   } else {
     aiOsio.textContent = "";
@@ -50,27 +62,49 @@ function suljeHitlModaali() {
 
 kytkeSulkeminen(document.getElementById("hitl-modaali"), suljeHitlModaali);
 
+// Kurssin luokittelupäätökset malliasetelmittain: malli, mukaan/pois, perustelu.
+async function haeMallitaulu(kid) {
+  const rivit = await haeJson(`/api/tutkimukset/${aktiivinen_tutkimus.Slug}/kurssit/${kid}/mallit`);
+  return `<table class="mallitaulu"><thead><tr><th>Malli</th><th>Päätös</th><th>Perustelu</th></tr></thead><tbody>${
+    rivit.map((r) => `<tr><td>${escapeHtml(r.Nimi)}</td>
+      <td class="${r.Mukana ? "malli-mukaan" : "malli-pois"}">${r.Mukana ? "Mukaan" : "Pois"}</td>
+      <td>${escapeHtml(r.Luokitteluperuste || "—")}</td></tr>`).join("")}</tbody></table>`;
+}
+
+const malliAvain = (kid) => `mallit:${aktiivinen_tutkimus.TID}:${kid}`;
+
+// "LLM k/N" -merkin katselumodaali (sama modaalipohja kuin kurssin tiedoilla).
+async function avaaMallimodaali(kid, nimi) {
+  const taulu = await haeMallitaulu(kid);
+  document.getElementById("modaali-otsikko").textContent = `Mallien päätökset: ${nimi}`;
+  document.getElementById("modaali-teksti").innerHTML = taulu;
+  naytaKatselumodaali(document.getElementById("modaali"), malliAvain(kid),
+                      `Katsoo mallien päätöksiä kurssista "${lyhenna(nimi)}"`);
+}
+
 document.getElementById("hitl-lomake").addEventListener("submit", async (e) => {
   e.preventDefault();
   const nimi = document.getElementById("hitl-nimi").value.trim();
   const sahkoposti = document.getElementById("hitl-sahkoposti").value.trim();
   const perustelu = document.getElementById("hitl-perustelu").value.trim();
   const juurisyy = document.querySelector('input[name="hitl-juurisyy"]:checked')?.value || null;
-  if (!nimi || !sahkoposti || !perustelu || !juurisyy) return;
+  const paatos = document.querySelector('input[name="hitl-paatos"]:checked')?.value;
+  if (!nimi || !sahkoposti || !perustelu || !juurisyy || (hitl_uusi_tila === null && !paatos)) return;
+  const uusi_tila = hitl_uusi_tila ?? paatos === "1";
 
   muistaTunnistus(nimi, sahkoposti);
 
   const nappi = document.getElementById("hitl-laheta");
   try {
     await lahetaNapilla(nappi, `/api/tutkimukset/${aktiivinen_tutkimus.Slug}/kurssit/${hitl_kid}/hitl`,
-                        { uusi_tila: hitl_uusi_tila, perustelu, nimi, sahkoposti, juurisyy });
+                        { uusi_tila, perustelu, nimi, sahkoposti, juurisyy });
   } catch (e) {
     nappi.textContent = `Virhe: ${e.message} — yritä uudelleen`;
     return;
   }
   window.lomakeTallennettu?.();
   suljeHitlModaali();
-  const toiminto = hitl_uusi_tila ? "sisällytti" : "poisti";
+  const toiminto = uusi_tila ? "sisällytti" : "poisti";
   window.lahetaUutinen?.(`${window.omaNimimerkki?.()} ${toiminto} kurssin "${hitl_kurssiniimi}" tutkimuksesta ${tutkimusNimi()}`);
   await paivitaTutkimusKurssit();
 });
@@ -82,7 +116,7 @@ async function hyvaksyLuokitus(nappi) {
 }
 
 const TUTKIMUS_KURSSIT_KOKO = 100;
-let tutkimus_maarat = { mukana: 0, odottaa: 0, "hylätty": 0 };
+let tutkimus_maarat = { mukana: 0, odottaa: 0, "hylätty": 0, kiistanalaiset: 0 };
 let tutkimus_sivu = 0;
 
 let luokitus_suodatin = tyhjaSuodatin();
@@ -173,11 +207,15 @@ async function lataaTilaSivu(maaratKanssa = false) {
   if (lataus !== _luokitusLataus) return;
   if (maarat) {
     tutkimus_maarat = maarat;
-    const nimet = { mukana: "Mukana", odottaa: "Odottaa", "hylätty": "Hylätty" };
+    const nimet = { mukana: "Mukana", odottaa: "Odottaa", "hylätty": "Hylätty", kiistanalaiset: "Kiistanalaiset" };
     document.querySelectorAll(".tila-nappi").forEach((b) => {
       b.textContent = `${nimet[b.dataset.tila]} (${tutkimus_maarat[b.dataset.tila] ?? 0})`;
     });
   }
+  // Kiistoja syntyy vain usean mallin tutkimuksessa: muuten nappi pysyy piilossa.
+  document.querySelectorAll('[data-tila="kiistanalaiset"]').forEach((b) => {
+    b.classList.toggle("piilotettu", !tutkimus_maarat.kiistanalaiset && aktiivinen_tila !== "kiistanalaiset");
+  });
   tutkimus_luokitukset = rivit;
   renderTutkimusKurssitRivit(tutkimus_luokitukset);
   renderTutkimusKurssitSivutus();
@@ -268,7 +306,8 @@ function perusteluPylpyra(lahde, vari, detalji, detaljiOnHtml = false) {
 
 // Perustelu-solun sisältö: pohja (meta/LLM) + mahdollinen HITL-pylpyrä.
 // Väri = sivun tila (vihreä mukana / punainen hylätty). Kun HITL on ohittanut,
-// pohjapylpyrä on harmaa (ohitettu) ja HITL saa sivun värin.
+// pohjapylpyrä on harmaa (ohitettu) ja HITL saa sivun värin. Usean mallin tutkimuksessa
+// LLM-pylpyrän tilalla on "LLM k/N" (mukaan ottaneet / kaikki), joka avaa mallien päätökset.
 function perusteluSolu(k) {
   const korjaukset = k.HitlKorjaukset || [];
   const korjattu = korjaukset.length > 0;
@@ -279,7 +318,12 @@ function perusteluSolu(k) {
   const lahde = onMeta ? "meta" : "LLM";
   const perusteTeksti = onMeta ? metaPerusteluYstavallinen(peruste) : peruste;
 
-  let html = perusteluPylpyra(lahde, korjattu ? "harmaa" : sivuVari, perusteTeksti);
+  const vari = k.Kiistanalainen ? "keltainen" : korjattu ? "harmaa" : sivuVari;
+  let html = k.LlmLkm > 1
+    ? `<button class="perustelu-pylpyra ${vari} llm-jakauma" data-lomake="${malliAvain(k.KID)}" data-kid="${k.KID}"
+        data-nimi="${escapeHtml(k.KurssiNimi)}" title="${k.LlmMukanaLkm}/${k.LlmLkm} mallia ottaisi mukaan — näytä päätökset"
+        >LLM ${k.LlmMukanaLkm}/${k.LlmLkm}</button>`
+    : perusteluPylpyra(lahde, vari, perusteTeksti);
   if (korjattu) {
     const detalji = korjaukset.map((h) => {
       const nimi = h.KayttajaNimi ? ` — ${escapeHtml(h.KayttajaNimi)}` : "";
@@ -305,8 +349,9 @@ function renderTutkimusKurssitRivit(rivit) {
     // Hyväksyntä (vain mukana-välilehdellä): HITL-päätös on aina hyväksytty,
     // LLM-päätöksen voi peukuttaa. Pelkkä visuaalinen tila — Hylkää toimii yhä.
     const hitlPaatos = (k.HitlKorjaukset || []).length > 0;
-    const hyvaksytty = aktiivinen_tila === "mukana" && (hitlPaatos || !!k.Hyvaksyja);
-    if (aktiivinen_tila === "mukana" && !hitlPaatos) {
+    const kiista = !!k.Kiistanalainen;  // ei hyväksyttävää päätöstä ennen ratkaisua
+    const hyvaksytty = aktiivinen_tila === "mukana" && !kiista && (hitlPaatos || !!k.Hyvaksyja);
+    if (aktiivinen_tila === "mukana" && !hitlPaatos && !kiista) {
       perusteluHtml += k.Hyvaksyja
         ? ` <button class="nappi-pieni nappi-hyva peukku" title="Hyväksyjä: ${escapeHtml(k.Hyvaksyja)}">👍</button>`
         : ` <button class="nappi-pieni hyvaksy-nappi" data-kid="${k.KID}" data-nimi="${escapeHtml(k.KurssiNimi)}" title="Hyväksy LLM:n tekemä arvio tästä">Hyväksy</button>`;
@@ -314,13 +359,15 @@ function renderTutkimusKurssitRivit(rivit) {
 
     let toimintoHtml = "";
     const lomake = `data-lomake="hitl:${aktiivinen_tutkimus.TID}:${k.KID}"`;
-    if (aktiivinen_tila === "mukana") {
+    if (kiista) {
+      toimintoHtml = `<button ${lomake} class="nappi-pieni hitl-nappi" data-kid="${k.KID}" data-nimi="${escapeHtml(k.KurssiNimi)}" data-tila="kiista">Ratkaise</button>`;
+    } else if (aktiivinen_tila === "mukana") {
       toimintoHtml = `<button ${lomake} class="nappi-pieni nappi-vaara hitl-nappi${hyvaksytty ? " nappi-haalea" : ""}" data-kid="${k.KID}" data-nimi="${escapeHtml(k.KurssiNimi)}" data-perustelu="${escapeHtml(k.Luokitteluperuste || "")}" data-tila="0">Hylkää</button>`;
     } else if (aktiivinen_tila === "hylätty") {
       toimintoHtml = `<button ${lomake} class="nappi-pieni nappi-hyva hitl-nappi" data-kid="${k.KID}" data-nimi="${escapeHtml(k.KurssiNimi)}" data-perustelu="${escapeHtml(k.Luokitteluperuste || "")}" data-tila="1">Sisällytä</button>`;
     }
 
-    html += `<tr class="kurssi-rivi${hyvaksytty ? " hyvaksytty" : ""}" data-kid="${k.KID}">
+    html += `<tr class="kurssi-rivi${kiista ? " kiista" : hyvaksytty ? " hyvaksytty" : ""}" data-kid="${k.KID}">
       ${kurssiNimiSolu(k)}
       <td class="koodi vain-tyopoyta">${koodiJaOpasLinkki(k)}</td>
       ${kurssiMetaSolut(k)}
@@ -332,13 +379,15 @@ function renderTutkimusKurssitRivit(rivit) {
 // Delegoitu klikkaus (rivit renderöidään uudelleen joka pollauksella): napit ja
 // pylpyrät hoitavat oman toimintonsa, muu rivin klikkaus avaa kurssin tiedot.
 document.getElementById("tutkimus-kurssit-rungot").addEventListener("click", (e) => {
-  const kohde = e.target.closest(".hitl-nappi, .hyvaksy-nappi, .peukku, .perustelu-pylpyra, a");
+  const kohde = e.target.closest(".hitl-nappi, .hyvaksy-nappi, .peukku, .llm-jakauma, .perustelu-pylpyra, a");
   if (kohde) {
     if (kohde.matches(".hitl-nappi")) {
       const d = kohde.dataset;
-      avaaHitlModaali(parseInt(d.kid), d.nimi, d.perustelu, d.tila === "1");
+      avaaHitlModaali(parseInt(d.kid), d.nimi, d.perustelu, d.tila === "kiista" ? null : d.tila === "1");
     } else if (kohde.matches(".hyvaksy-nappi")) {
       hyvaksyLuokitus(kohde);
+    } else if (kohde.matches(".llm-jakauma")) {
+      avaaMallimodaali(parseInt(kohde.dataset.kid), kohde.dataset.nimi);
     } else if (kohde.matches(".perustelu-pylpyra")) {
       kohde.classList.toggle("auki");
     }

@@ -17,7 +17,8 @@ def koosta_luokitukset(kursori, tid: int, kidit: list[int] | None = None) -> Non
 
     Yksimielinen päätös → Mukana 1/0, erimielisyys → NULL (kiistanalainen, odottaa ihmistä).
     Peruste, malli ja tiiviste tulevat ensisijaisimmalta vastanneelta asetelmalta.
-    Ihmisen ratkaisemista (HITL-korjaus tai hyväksyntä) päivittyvät vain lukumäärät.
+    Ihmisen ratkaisemista (HITL-korjaus tai hyväksyntä) päivittyvät vain lukumäärät. Korjaus ei
+    ole enää voimassa, jos meta-suodatuksen uusinta on nollannut päätöksen (Mukana IS NULL).
     Kun kurssille ei ole enää yhtään LLM-päätöstä (asetelma poistettu), vain lukumäärät
     nollautuvat ja edellinen lopputulos jää voimaan seuraavaan ajoon asti."""
     l_ehto, l_params = _kid_ehto("l.KID", kidit)
@@ -33,7 +34,9 @@ def koosta_luokitukset(kursori, tid: int, kidit: list[int] | None = None) -> Non
                 FROM LlmLuokitus l JOIN TutkimusMalli tm ON tm.TMID = l.TMID
                 WHERE l.TID = %s{l_ehto}
             ) s ON s.KID = kl.KID AND s.Nro = 1
-            LEFT JOIN (SELECT DISTINCT KID FROM HitlKorjaus WHERE TID = %s) h ON h.KID = kl.KID
+            LEFT JOIN (SELECT DISTINCT hk.KID FROM HitlKorjaus hk
+                       JOIN Kurssiluokitus p ON p.TID = hk.TID AND p.KID = hk.KID
+                       WHERE hk.TID = %s AND p.Mukana IS NOT NULL) h ON h.KID = kl.KID
             SET kl.LlmLkm = s.Lkm, kl.LlmMukanaLkm = s.MukanaLkm,
                 kl.Mukana = IF({pidetaan}, kl.Mukana,
                                CASE s.MukanaLkm WHEN s.Lkm THEN 1 WHEN 0 THEN 0 ELSE NULL END),
