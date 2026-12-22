@@ -130,24 +130,34 @@ riviksi, jotta suppilo, listaukset, sivutus ja raportti toimivat ennallaan:
 CREATE TABLE LlmLuokitus (
   TID int NOT NULL, KID int NOT NULL, TMID int NOT NULL,
   Mukana tinyint(1) NOT NULL, Luokitteluperuste text,
+  Malli varchar(120),                         -- rivin todellinen malli (vanhat rivit)
   Kehotetiiviste varchar(64), Aikaleima datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (TID, KID, TMID), KEY (KID), KEY (TMID),
   FOREIGN KEY (TMID) REFERENCES TutkimusMalli(TMID) ON DELETE CASCADE
 );
 ALTER TABLE Kurssiluokitus
-  ADD COLUMN LlmMukanaLkm tinyint DEFAULT NULL,   -- montako mallia otti mukaan
-  ADD COLUMN LlmLkm tinyint DEFAULT NULL;         -- montako mallia vastasi
+  ADD COLUMN LlmMukanaLkm int DEFAULT NULL,   -- montako mallia otti mukaan
+  ADD COLUMN LlmLkm int DEFAULT NULL;         -- montako mallia vastasi
 ```
 
 - `llmluokittelu.aja()` ajaa ensin malli kerrallaan, rinnakkain vasta jos tarve osoittautuu
   todelliseksi. Ehdokkaat ovat mallin kursseja, joilta puuttuu `LlmLuokitus`-rivi nykyisellä
   tiivisteellä (`hae_luokittelemattomat_kevyet(tid, tiiviste, tmid)`).
-- Mallien ajon jälkeen koostetaan yhdellä SQL:llä `Kurssiluokitus.LlmMukanaLkm/LlmLkm`.
-  Ihmisen päättämiin kursseihin `Mukana`-arvoa ei kosketa. Muille asetetaan yksimielinen päätös,
+- Vertailussa ehdokkaita ovat myös ihmisen ratkaisemat kurssit, koska juuri niihin malleja verrataan.
+  Yhden mallin tutkimuksessa niitä ei ajeta uudelleen (kuten ennenkin).
+- Jokaisen erän jälkeen koostetaan samassa transaktiossa `Kurssiluokitus.LlmMukanaLkm/LlmLkm`
+  (`tietokanta/llmluokitukset.py`), joten keskeytynyt ajo ei jätä tauluja eri tahtiin. Ihmisen päättämiin kursseihin `Mukana`-arvoa ei kosketa. Muille asetetaan yksimielinen päätös,
   tai **`Mukana = NULL`, jos asetelmat ovat eri mieltä** (kiista odottaa ihmistä, ks. luku 4).
+- **Hyväksyntä (peukku) on vertailussa ihmisen päätös** siinä missä korjauskin: toinen malli ei tee
+  hyväksytystä kurssista kiistaa eikä nollaa hyväksyntää.
+- Meta-suodatuksen uudelleenajo ("Kaikki") poistaa kurssien LLM-päätökset kaikilta asetelmilta.
 - **Backfill** (migraatio): nykyiset LLM-päätökset kopioidaan tauluun `LlmLuokitus`
   alkuperäisellä tekoälytilalla, eli ensimmäisen `HitlKorjaus`-rivin käänteisellä, jos sellainen on.
   Meta-hylkäyksiä (`meta:`-peruste) ei kopioida, koska ne eivät ole LLM-päätöksiä eivätkä kuulu vertailuun.
+  Rivi liitetään saman mallin asetelmaan, muuten ensisijaiseen, ja todellinen malli jää sarakkeeseen
+  `LlmLuokitus.Malli`. Erillistä historia-asetelmaa ei luoda, koska se kytkisi vertailutilan päälle.
+  Yhden mallin tutkimuksessa vanhat rivit kelpaavat sellaisinaan. Vertailussa toisella mallilla tai
+  tuntemattomalla kehotteella tehdyt ajetaan uudelleen.
 - `AiMukana` lasketaan jatkossa taulusta `LlmLuokitus` (yksimielinen päätös tai kiista plus jakauma)
   eikä enää HITL-historiasta päättelemällä.
 - Testiajojen tauluihin (`Kurssiluokitus_testi`, `Vastaukset_testi`) ei kosketa. Niissä on jo
@@ -326,6 +336,10 @@ Kun malleja on enemmän kuin yksi:
   `raportti/mallivertailu.py` (sama data kuin välilehdellä). Ensisijainen malli kirjoittaa
   tulkitsevan proosan, ja menetelmäkuvaus (`_menetelmatiedot`) listaa mallit, ajatteluponnistuksen,
   eräkoon, tarjoajat ja tuomarin.
+- HITL-mittarit (`_HITL_SUUNTA_SQL`): ihmisen ratkaisema kiista ei ole LLM:n päätöksen kumoaminen.
+  Vaiheen 2 jälkeen se lasketaan vielä kumoamiseksi, joten vertailututkimuksen raportin
+  korjausosuuksiin ei voi luottaa ennen tätä vaihetta. `hae_kaytetyt_mallit` näyttää vain
+  lopullisen rivin mallin.
 - Tuoreustiiviste (`raporttitiiviste`) sisältää mallilistan ja tuomariarviot.
 
 ---
@@ -358,7 +372,9 @@ Jokainen skeemaa muuttava PR päivittää `alustus.sql`:n (tai squashin), `tavoi
 
 1. **Tutkimuskohtaiset mallit + LlmKutsu**: `TutkimusMalli`, `kysy(malli=…)`, CLIUI-mallivalinta, backfill.
    Yhden mallin tutkimus toimii täsmälleen ennallaan, ja olemassa olevat testit menevät läpi.
-2. **Luokittelu per malli**: `LlmLuokitus`, koostus, `AiMukana`, eteneminen estetty.
+2. **Luokittelu per malli** (toteutettu, migraatio 028): `LlmLuokitus`, koostus, `AiMukana`, eteneminen estetty.
+   Kiistat näkyvät WebUI:ssa vaiheeseen 3 asti Odottaa-listassa, jossa ei ole HITL-painikkeita: niitä ei voi
+   vielä ratkaista, joten toista mallia ei kannata lisätä tuotantotutkimukseen ennen vaihetta 3.
 3. **WebUI: kiistanalaiset kurssit** (LLM k/N, modaali, suodatin, molemmat listat).
 4. **Arviointi per malli**: `Vastaukset`-avain, vastaustason kiistat, sivukohtainen haku.
 5. **WebUI: rinnakkaiset vastaukset + peukut + valitse oikeaksi.**
