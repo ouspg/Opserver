@@ -13,6 +13,12 @@ nyt.** Kun malleja on useampi, mukaan tulevat kiistojen käsittely, rinnakkaiset
 vastaukset ja vertailu. Yhden mallin polku on siis aina yleinen erikoistapaus,
 ei erillinen koodipolku.
 
+**Vertailun yksikkö on malliasetelma, ei malli-id.** Asetelma tarkoittaa yhdistelmää
+malli + ajatteluponnistus + lämpötila. Järjestelmä ei päätä, mitä vertaillaan: sama malli voi
+olla tutkimuksessa useana asetelmana, jolloin verrataan esimerkiksi ajatteluponnistuksen tai
+lämpötilan vaikutusta. Jatkossa tässä dokumentissa "malli" tarkoittaa asetelmaa
+(`TutkimusMalli`-riviä, `TMID`), ellei puhuta erikseen malli-id:stä.
+
 ---
 
 ## Nykytila (mihin muutokset osuvat)
@@ -34,31 +40,47 @@ ei erillinen koodipolku.
 **Skeema** (`migraatio_027.sql`):
 
 ```sql
-CREATE TABLE TutkimusMalli (
+CREATE TABLE TutkimusMalli (                  -- yksi rivi = yksi malliasetelma
+  TMID int NOT NULL AUTO_INCREMENT PRIMARY KEY,
   TID int NOT NULL,
-  Malli varchar(120) NOT NULL,          -- OpenRouter-id, esim. "openai/gpt-oss-120b"
-  Jarjestys int NOT NULL DEFAULT 0,     -- 0 = ensisijainen malli
-  Ajatteluponnistus varchar(16) DEFAULT NULL,  -- NULL = mallin oletus
-  PRIMARY KEY (TID, Malli),
+  Malli varchar(120) NOT NULL,                -- OpenRouter-id, esim. "openai/gpt-oss-120b"
+  Ajatteluponnistus varchar(16) DEFAULT NULL, -- NULL = mallin oletus (ei lähetetä)
+  Lampotila decimal(3,2) DEFAULT NULL,        -- NULL = tarjoajan oletus (ei lähetetä)
+  Nimi varchar(80) NOT NULL,                  -- näyttönimi, oletus "malli · ponnistus · T"
+  Jarjestys int NOT NULL DEFAULT 0,           -- 0 = ensisijainen
+  UNIQUE KEY (TID, Malli, Ajatteluponnistus, Lampotila),
+  UNIQUE KEY (TID, Nimi),
   FOREIGN KEY (TID) REFERENCES Tutkimus(TID) ON DELETE CASCADE
 );
+ALTER TABLE Tutkimus ADD COLUMN RaporttiKaikilla tinyint(1) NOT NULL DEFAULT 0;  -- ks. luku 8
 ```
 
-- Migraatio täyttää olemassa oleville tutkimuksille yleisimmän jo käytetyn mallin
-  (`Kurssiluokitus`/`Vastaukset`.`Malli`). SQL ei näe `.env`:iä, joten jos tutkimuksella ei ole
-  vielä LLM-rivejä, CLIUI kysyy mallin ennen ensimmäistä ajoa.
+- Mallikohtaisia asetuksia ovat malli-id, ajatteluponnistus ja lämpötila. **Eräkoko on yhteinen**
+  kaikille asetelmille vertailukelpoisuuden vuoksi, ja se kirjataan.
+- Asetelman asetukset ovat lukittuja sen jälkeen, kun asetelmalla on tuloksia. Muuttaminen tarkoittaa
+  uutta asetelmaa, sillä muuten saman `TMID`:n alle sekoittuisi eri asetuksilla tuotettuja vastauksia.
+  Vanhan asetelman voi poistaa, jolloin sen tulokset poistuvat (CASCADE). CLIUI kysyy vahvistuksen.
+- Kaikki mallikohtaiset tulostaulut viittaavat `TMID`:hen (FK, ON DELETE CASCADE). Malli-id:tä ei
+  käytetä avaimena, koska sama malli voi esiintyä useassa asetelmassa.
+- Migraatio luo olemassa oleville tutkimuksille asetelman yleisimmästä jo käytetystä mallista
+  (`Kurssiluokitus`/`Vastaukset`.`Malli`, ponnistus ja lämpötila NULL). Tämä vastaa nykyistä ajoa,
+  jossa lämpötilaa ei lähetetä ja ponnistus tuli `.env`:stä, joten CLIUI pyytää tarkistamaan ponnistuksen.
+  SQL ei näe `.env`:iä. Jos tutkimuksella ei ole vielä LLM-rivejä, CLIUI kysyy mallin ennen ensimmäistä ajoa.
 - **Ensisijainen malli** (`Jarjestys = 0`) tekee yhteiset apukutsut, joita ei vertailla:
   listasynonyymit (`raportti/listasynonyymit.py`) ja raportin vertailuosion proosan.
 - Yleisiksi (`.env`) jäävät: `LLM_PROVIDER`, `LLM_API_KEY`, tahdistus, rinnakkaisuus ja
   `LLM_MAX_TOKENIT`. Ne ovat ajoasetuksia, eivät koeasetelman muuttujia.
   `.env`:n `LLM_MODEL` jää vain uuden tutkimuksen oletukseksi.
-- `llm/kutsu.py`: `kysy(..., malli: str)` on pakollinen parametri, eikä malli enää tule
-  ympäristöstä. Myös `reasoning` tulee parametrina. Backoff- ja tahdistustila pidetään
-  mallikohtaisena (`dict[malli]`), jotta hidas ilmaismalli ei jarruta muita.
+- `llm/kutsu.py`: `kysy(..., asetelma: dict)` on pakollinen parametri (malli, ponnistus, lämpötila),
+  eikä malli enää tule ympäristöstä. `reasoning` ja `temperature` lähetetään vain, kun ne on asetettu.
+  Backoff- ja tahdistustila pidetään malli-id-kohtaisena (`dict[malli]`), koska rajat ovat mallikohtaisia
+  eivätkä asetelmakohtaisia, jotta hidas ilmaismalli ei jarruta muita.
+- Apukutsut, joita ei vertailla (listasynonyymit), käyttävät ensisijaista asetelmaa.
 - `mallitiedot.tarkista_malli()` tarkistaa kaikki tutkimuksen mallit ennen ajoa.
-- **CLIUI** (`tutkimusnaytto.py` / `asetuksetnaytto.py`): tutkimuslomakkeessa on mallilista.
-  Mallit lisätään OpenRouterin `/models`-listasta valitsemalla (`hae_mallit()` on jo olemassa
-  ja tuo myös hinnat), ja niitä voi poistaa ja järjestää.
+- **CLIUI** (`tutkimusnaytto.py` / `asetuksetnaytto.py`): tutkimuslomakkeessa on asetelmalista.
+  Asetelma lisätään valitsemalla malli OpenRouterin `/models`-listasta (`hae_mallit()` on jo olemassa
+  ja tuo myös hinnat ja tiedon siitä, tukeeko malli `reasoning`/`temperature`-parametreja), minkä
+  jälkeen valitaan ponnistus ja lämpötila. Asetelmia voi poistaa ja järjestää.
 - **WebUI** (tiedot-sivu): näyttää tutkimuksen mallit.
 
 **Kutsukirjanpito** tehdään heti tässä vaiheessa, koska jokainen myöhempi ajo tarvitsee sitä julkaisuun:
@@ -66,14 +88,15 @@ CREATE TABLE TutkimusMalli (
 ```sql
 CREATE TABLE LlmKutsu (
   LKID int AUTO_INCREMENT PRIMARY KEY,
-  TID int NOT NULL, Malli varchar(120) NOT NULL,
+  TID int NOT NULL, TMID int DEFAULT NULL,   -- NULL = tuomari tai muu asetelmaton kutsu
+  Malli varchar(120) NOT NULL,
   Vaihe enum('luokittelu','arviointi','raportti','tuomari','apu') NOT NULL,
   Tarjoaja varchar(120),              -- OpenRouterin vastauksen "provider" (kvantisointi vaihtelee!)
   TokenitSisaan int, TokenitUlos int, TokenitAjattelu int,
   Kustannus decimal(12,6),            -- usage.cost (pyyntöön usage:{include:true})
   KestoMs int, Onnistui tinyint(1) NOT NULL,
   Aikaleima datetime DEFAULT CURRENT_TIMESTAMP,
-  KEY (TID, Malli, Vaihe)
+  KEY (TID, TMID, Vaihe)
 );
 ```
 
@@ -87,8 +110,12 @@ INSERTillä per kutsu kutsujan pääsäikeessä, eikä tietokantaa käytetä sä
 - Kun mallien määrä on yksi, mikään WebUI- tai CLIUI-näkymä ei muutu, eikä kiistoja synny.
 - Kun malleja on enemmän kuin yksi, vertailutila on päällä: kiistat, rinnakkaiset vastaukset,
   Mallivertailu-välilehti ja raportin vertailuosio tulevat käyttöön.
-- Uuden mallin voi lisätä valmiiseen tutkimukseen. Ajot ovat idempotentteja ja
-  mallikohtaisia, joten uudelleenajo ajaa vain uuden mallin puuttuvat rivit.
+- Uuden asetelman voi lisätä valmiiseen tutkimukseen. Ajot ovat idempotentteja ja
+  asetelmakohtaisia, joten uudelleenajo ajaa vain uuden asetelman puuttuvat rivit.
+- Toistoja (saman asetelman ajaminen useaan kertaan hajonnan mittaamiseksi) ei toteuteta ensimmäiseen
+  versioon. Koska asetelma on vertailun yksikkö, toiston voi myöhemmin tehdä lisäämällä saman
+  asetelman uudelleen. Tätä varten `UNIQUE (TID, Malli, Ajatteluponnistus, Lampotila)` korvataan
+  silloin toistonumerolla.
 
 ---
 
@@ -101,10 +128,11 @@ riviksi, jotta suppilo, listaukset, sivutus ja raportti toimivat ennallaan:
 
 ```sql
 CREATE TABLE LlmLuokitus (
-  TID int NOT NULL, KID int NOT NULL, Malli varchar(120) NOT NULL,
+  TID int NOT NULL, KID int NOT NULL, TMID int NOT NULL,
   Mukana tinyint(1) NOT NULL, Luokitteluperuste text,
   Kehotetiiviste varchar(64), Aikaleima datetime DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (TID, KID, Malli), KEY (KID)
+  PRIMARY KEY (TID, KID, TMID), KEY (KID), KEY (TMID),
+  FOREIGN KEY (TMID) REFERENCES TutkimusMalli(TMID) ON DELETE CASCADE
 );
 ALTER TABLE Kurssiluokitus
   ADD COLUMN LlmMukanaLkm tinyint DEFAULT NULL,   -- montako mallia otti mukaan
@@ -113,15 +141,15 @@ ALTER TABLE Kurssiluokitus
 
 - `llmluokittelu.aja()` ajaa ensin malli kerrallaan, rinnakkain vasta jos tarve osoittautuu
   todelliseksi. Ehdokkaat ovat mallin kursseja, joilta puuttuu `LlmLuokitus`-rivi nykyisellä
-  tiivisteellä (`hae_luokittelemattomat_kevyet(tid, tiiviste, malli)`).
+  tiivisteellä (`hae_luokittelemattomat_kevyet(tid, tiiviste, tmid)`).
 - Mallien ajon jälkeen koostetaan yhdellä SQL:llä `Kurssiluokitus.LlmMukanaLkm/LlmLkm`.
-  Ihmisen päättämiin kursseihin `Mukana`-arvoa ei kosketa. Muille asetetaan
-  `Mukana` = enemmistö (tasapelissä mukaan, ks. avoimet päätökset).
+  Ihmisen päättämiin kursseihin `Mukana`-arvoa ei kosketa. Muille asetetaan yksimielinen päätös,
+  tai **`Mukana = NULL`, jos asetelmat ovat eri mieltä** (kiista odottaa ihmistä, ks. luku 4).
 - **Backfill** (migraatio): nykyiset LLM-päätökset kopioidaan tauluun `LlmLuokitus`
   alkuperäisellä tekoälytilalla, eli ensimmäisen `HitlKorjaus`-rivin käänteisellä, jos sellainen on.
   Meta-hylkäyksiä (`meta:`-peruste) ei kopioida, koska ne eivät ole LLM-päätöksiä eivätkä kuulu vertailuun.
-- `AiMukana` lasketaan jatkossa taulusta `LlmLuokitus` (enemmistö plus jakauma) eikä enää
-  HITL-historiasta päättelemällä.
+- `AiMukana` lasketaan jatkossa taulusta `LlmLuokitus` (yksimielinen päätös tai kiista plus jakauma)
+  eikä enää HITL-historiasta päättelemällä.
 - Testiajojen tauluihin (`Kurssiluokitus_testi`, `Vastaukset_testi`) ei kosketa. Niissä on jo
   `Malli`-sarake, ja ne ovat eräkoon viritystä eivätkä vertailua.
 
@@ -131,16 +159,20 @@ ALTER TABLE Kurssiluokitus
 
 ```sql
 ALTER TABLE Vastaukset
-  ADD COLUMN MalliAvain varchar(120) AS (COALESCE(Malli, '')) STORED,
+  ADD COLUMN TMID int DEFAULT NULL,             -- NULL = ihmisen rivi
+  ADD COLUMN TmidAvain int AS (COALESCE(TMID, 0)) STORED,
+  ADD FOREIGN KEY (TMID) REFERENCES TutkimusMalli(TMID) ON DELETE CASCADE,
   DROP INDEX uniikki_kys_kid_kayttaja,
-  ADD UNIQUE KEY uniikki_kys_kid_kayttaja_malli (KysID, KID, KayttajaNimi, MalliAvain);
+  ADD UNIQUE KEY uniikki_kys_kid_kayttaja_tmid (KysID, KID, KayttajaNimi, TmidAvain);
+-- backfill: LLM-riveille TMID = tutkimuksen migraatiossa luotu asetelma
 ```
 
-Generoitu sarake tarvitaan, koska NULL-arvoinen `Malli` (ihmisen rivi) ei osallistuisi
-uniikkiuteen ja ihmisen upsert rikkoutuisi. `Malli IS NULL` = ihmisen rivi -sääntö säilyy.
+Generoitu sarake tarvitaan, koska NULL-arvoinen `TMID` (ihmisen rivi) ei osallistuisi
+uniikkiuteen ja ihmisen upsert rikkoutuisi. `Malli`-sarake jää LLM-riville tiedoksi, joten
+`Malli IS NULL` = ihmisen rivi -sääntö säilyy.
 
-- `llmarviointi.aja()`: työ selvitetään per malli (`_selvita_tyo` ja `hae_vastaus_tiivisteet`
-  saavat mallin) ja malleja ajetaan kuten luokittelussa.
+- `llmarviointi.aja()`: työ selvitetään per asetelma (`_selvita_tyo` ja `hae_vastaus_tiivisteet`
+  saavat `tmid`:n) ja asetelmia ajetaan kuten luokittelussa.
 - `_arvioimattomat_ehto`, `hae_vastaukset` ja tilannenäkymät laskevat valmiuden per malli.
 - `raportti/kysymystilastot.py` ja muut nykyiset tilastot käyttävät **lopullista vastausta**:
   ihmisen rivi, muuten ensisijaisen mallin rivi. Nykyinen raportti ei siis muutu.
@@ -148,21 +180,29 @@ uniikkiuteen ja ihmisen upsert rikkoutuisi. `Malli IS NULL` = ihmisen rivi -sä�
 ### Raportti
 
 ```sql
-ALTER TABLE RaporttiOsio ADD COLUMN Malli varchar(120) NOT NULL DEFAULT '',
-  DROP INDEX uniikki_tid_osio, ADD UNIQUE KEY uniikki_tid_osio_malli (TID, OsioAvain, Malli);
+ALTER TABLE RaporttiOsio ADD COLUMN TMID int NOT NULL,   -- backfill: ensisijainen asetelma
+  ADD FOREIGN KEY (TMID) REFERENCES TutkimusMalli(TMID) ON DELETE CASCADE,
+  DROP INDEX uniikki_tid_osio, ADD UNIQUE KEY uniikki_tid_osio_tmid (TID, OsioAvain, TMID);
 ```
 
-`llmraportti.aja()` generoi osiot jokaisella mallilla samasta lähdeaineistosta.
-Lähdeaineisto on lopullinen HITL-korjattu tila, joten mallien proosaa voi verrata
-keskenään. Vanhat rivit saavat migraatiossa ensisijaisen mallin nimen.
+`Tutkimus.RaporttiKaikilla` (asetus tutkimuslomakkeessa) ratkaisee, millä asetelmilla
+`llmraportti.aja()` generoi osiot:
+- 0 (oletus): vain ensisijaisella asetelmalla.
+- 1: jokaisella asetelmalla samasta lähdeaineistosta. Lähdeaineisto on lopullinen HITL-korjattu tila,
+  joten asetelmien proosaa voi verrata keskenään.
 
 ---
 
 ## 4. Luokittelu: kiistanalaiset kurssit (HITL-A)
 
 **Kiistanalainen** tarkoittaa, että `0 < LlmMukanaLkm < LlmLkm` eikä kurssilla ole ihmisen päätöstä
-(`HitlKorjaus`-riviä). Tieto lasketaan SQL-lausekkeena (`kiistanalainen_sql()` tiedostoon
-`_yhteiset.py`), jota kaikki listaus- ja laskentakyselyt käyttävät.
+(`HitlKorjaus`-riviä). Silloin `Kurssiluokitus.Mukana = NULL`. Tieto lasketaan SQL-lausekkeena
+(`kiistanalainen_sql()` tiedostoon `_yhteiset.py`), jota kaikki listaus- ja laskentakyselyt käyttävät.
+
+`Mukana IS NULL` tarkoittaa nyt suppilossa "odottaa LLM:ää" (`luokitus_suppilo_sql`, `OdottaaLLM`).
+Suppiloon lisätään erillinen `Kiistanalainen`-sarake, ja `OdottaaLLM` rajataan muotoon
+`Mukana IS NULL AND NOT kiistanalainen`. Muuten kiistat näkyisivät LLM-ajoa odottavina.
+Tutkimuksen tilanne (CLIUI) ja raportin suppilo näyttävät kiistat omana rivinään.
 
 **WebUI** (`luokitukset.js`, `kurssit.js`):
 - Kiistanalainen kurssi näkyy **sekä Mukana- että Hylätty-listassa**. Listaehdon
@@ -172,8 +212,8 @@ keskenään. Vanhat rivit saavat migraatiossa ensisijaisen mallin nimen.
 - Merkin klikkaus avaa katselumodaalin (`naytaKatselumodaali` + ankkuri `data-lomake`).
   Modaalissa näkyy taulukko: malli, mukaan/pois, perustelu. Läsnäolo toimii ilmaiseksi samoilla palikoilla.
 - Päätös tehdään olemassa olevalla HITL-korjauksella (`/hitl`, `tallenna_hitl_korjaus`).
-  Jos ihminen on samaa mieltä kuin enemmistö, sama kutsu tallentaa `uusi_tila = nykyinen`,
-  jolloin historiaan tulee päätösrivi ja kiista poistuu. Kirjoitus on idempotentti kuten nyt.
+  Kiistan ratkaisussa valitaan aina mukaan tai pois, eikä nykyistä tilaa ole, koska se on NULL.
+  Päätös tallentuu historiaan, ja kiista poistuu. Kirjoitus on idempotentti kuten nyt.
 - Uusi suodatin: **Kiistanalaiset (N)** tilanapeissa.
 - Mobiili: merkki kulkee `mobiiliTiedotSolu`-sarakkeessa.
 
@@ -190,7 +230,12 @@ kysymystyypin mukaan:
 - `luokittelu`: eri `Luokka`
 - `asteikko`: eri `Pisteet`
 - `lista`: eri joukko kanonisoinnin jälkeen (listasynonyymit)
-- `vapaa_teksti`: ks. avoimet päätökset
+- `vapaa_teksti`: **ei koskaan kiistaa** eikä pakollista HITL:ää. Vapaat tekstit eroavat käytännössä
+  aina. Asetelmien vapaatekstivastaukset arvioi konetuomari (luku 6) ihmisen oikeaa vastausta vasten
+  niissä tapauksissa, joissa ihminen on antanut sellaisen.
+
+Asteikossa mikä tahansa ero on kiista. Vertailussa raportoidaan lisäksi keskimääräinen
+absoluuttinen virhe (MAE).
 
 Kiistanalainen vastaus ilman ihmisen riviä estää etenemisen raporttiin ja tuomariajoon.
 
@@ -228,8 +273,10 @@ Lopullinen arvio = `COALESCE(Peukku, TuomariPeukku)`.
 
 Uusi CLIUI-toiminto: **Arviointi → Arvioinnin arviointi**.
 
-1. Käyttäjä valitsee tuomarimallin OpenRouterin listasta. Jos tuomari on itse vertailtava malli,
-   ohjelma varoittaa *self-preference bias* -riskistä.
+1. Käyttäjä valitsee tuomarimallin OpenRouterin listasta sekä sen ponnistuksen ja lämpötilan.
+   Tuomari saa olla myös vertailtava asetelma (sama malli-id). Silloin ohjelma varoittaa
+   *self-preference bias* -riskistä, ja raportti mainitsee asian.
+   `TuomariMalli` tallentaa koko asetelman kuvauksen.
 2. Kohteina ovat LLM-vastaukset, joiden (KID, KysID)-parilla on ihmisen rivi ja joilta puuttuu
    `TuomariPeukku`. Mukana ovat myös ihmisen jo peukuttamat vastaukset: ne ovat kalibrointiaineisto.
 3. **Deterministinen täsmäys ensin**, ilman LLM:ää: `luokittelu`-, `asteikko`- ja `lista`-tyypeissä
@@ -252,7 +299,7 @@ Uusi `tutkimus-nav`-nappi **Mallivertailu** näkyy vain, kun malleja on enemmän
 Uusi tiedosto `mallivertailu.js` lisätään tiedostoon `index.html` `?v=1`-versiolla.
 
 Palvelin: `GET /api/tutkimukset/{slug}/mallivertailu`. Kaikki lasketaan SQL-aggregaateilla
-(`GROUP BY Malli`), ei rivinoutoina. Yhteinen laskentamoduuli `raportti/mallivertailu.py`
+(`GROUP BY TMID`), ei rivinoutoina. Yhteinen laskentamoduuli `raportti/mallivertailu.py`
 palvelee sekä WebUI:ta että raporttia (DRY).
 
 Sisältö:
@@ -273,8 +320,8 @@ Tilastot (κ, F1, MAE) toteutetaan muutamalla rivillä puhdasta Pythonia. Ei uus
 ## 8. Raportti
 
 Kun malleja on enemmän kuin yksi:
-- Jokainen malli tuottaa omat raporttiosionsa (luku 3). WebUI:n raporttisivulla on mallivalitsin,
-  ja oletuksena näytetään ensisijainen malli.
+- Jos `RaporttiKaikilla = 1`, jokainen asetelma tuottaa omat raporttiosionsa (luku 3).
+  WebUI:n raporttisivulla on silloin asetelmavalitsin, ja oletuksena näytetään ensisijainen asetelma.
 - Uusi osio **`mallivertailu`**: taulukot generoidaan deterministisesti moduulista
   `raportti/mallivertailu.py` (sama data kuin välilehdellä). Ensisijainen malli kirjoittaa
   tulkitsevan proosan, ja menetelmäkuvaus (`_menetelmatiedot`) listaa mallit, ajatteluponnistuksen,
@@ -323,16 +370,15 @@ Vaiheet 1–3 tuottavat jo julkaisukelpoisen luokitteluvertailun. Arviointiverta
 
 ---
 
-## Avoimet päätökset
+## Tehdyt päätökset (2026-12-22)
 
-1. **Vapaa teksti ja kiista:** vapaatekstivastaukset eroavat käytännössä aina. Vaihtoehdot:
-   (a) ei pakollista HITL:ää, vertailu vain tuomarin kautta (suositus), (b) aina pakollinen, (c) tuomari
-   arvioi ensin mallien keskinäisen samanmielisyyden.
-2. **Asteikko:** onko ±1 piste kiista vai ei? Suositus: tarkka yhtäsuuruus kiistaan, MAE vertailuun.
-3. **Väliaikainen `Mukana` kiistassa:** enemmistö, ja tasapelissä mukaan (suositus, ettei kurssi katoa
-   näkyvistä). Vaihtoehto on NULL eli odottaa.
-4. **Mallikohtaiset asetukset:** riittääkö ajatteluponnistus, vai tarvitaanko mallikohtainen lämpötila tai eräkoko?
-5. **Toistot:** ajetaanko jokainen malli useaan kertaan mallin sisäisen hajonnan mittaamiseksi?
-   Tämä vaatisi `Ajo`-ulottuvuuden. Ei ensimmäiseen versioon.
-6. **Raportti per malli:** generoidaanko kaikki osiot jokaisella mallilla, vai vain arviointeja tiivistävät
-   osiot (kustannus)?
+1. **Vertailun yksikkö on malliasetelma** (malli + ajatteluponnistus + lämpötila). Järjestelmä ei
+   rajoita, mitä vertaillaan: sama malli voi olla mukana eri asetuksilla. Eräkoko on yhteinen kaikille.
+2. **Vapaa teksti:** ei kiistaa eikä pakollista HITL:ää. Vertailu tehdään konetuomarin kautta.
+3. **Asteikko:** mikä tahansa pisteero on kiista. Lisäksi raportoidaan MAE.
+4. **Kiistanalaisen kurssin väliaikainen tila:** `Mukana = NULL` (odottaa ihmistä). Kurssi näkyy silti
+   sekä Mukana- että Hylätty-listassa, ja suppilossa kiistat ovat oma rivinsä.
+5. **Toistot:** eivät kuulu ensimmäiseen versioon.
+6. **Raportin LLM-osiot:** asetus tutkimuksessa (`RaporttiKaikilla`): vain ensisijaisella asetelmalla
+   tai kaikilla.
+7. **Tuomari** saa olla vertailtava asetelma. CLIUI varoittaa, ja raportti mainitsee asian.
