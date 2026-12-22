@@ -1,7 +1,7 @@
 """LLM-luokitukset malliasetelmittain (LlmLuokitus) ja niiden koostaminen lopulliseksi
 päätökseksi Kurssiluokitus-tauluun (migraatio_028, mallivertailu.md vaihe 2)."""
 from tietokanta.yhteys import yhteys
-from tietokanta._yhteiset import _hae_arvo, _lisaa_rivit, _tutkimus_kurssi_scope, kiistanalainen_sql
+from tietokanta._yhteiset import _hae_arvo, _hae_kaikki, _lisaa_rivit, _tutkimus_kurssi_scope, kiistanalainen_sql
 
 
 def _kid_ehto(sarake: str, kidit: list[int] | None) -> tuple[str, list[int]]:
@@ -79,6 +79,17 @@ def tallenna_llm_luokitukset(tid: int, asetelma: dict, rivit: list[tuple],
                 (tid, *kid_params, tid),
             )
             koosta_luokitukset(kursori, tid, kidit)
+
+
+def hae_mallien_paatokset(tid: int, kid: int) -> list[dict]:
+    """Yhden kurssin päätökset asetelmittain, ensisijainen ensin. Malli = rivin todellinen
+    malli (vanhalla rivillä voi poiketa asetelmasta, jonka nimi on Nimi)."""
+    return _hae_kaikki(
+        """SELECT tm.Nimi, l.Malli, l.Mukana, l.Luokitteluperuste
+           FROM LlmLuokitus l JOIN TutkimusMalli tm ON tm.TMID = l.TMID
+           WHERE l.TID = %s AND l.KID = %s ORDER BY tm.Jarjestys, tm.TMID""",
+        (tid, kid),
+    )
 
 
 def laske_kiistanalaiset(tid: int) -> int:

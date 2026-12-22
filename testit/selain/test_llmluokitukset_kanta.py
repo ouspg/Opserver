@@ -84,6 +84,14 @@ def test_kiista_ja_ihmisen_ratkaisu(db):
     assert (tilanne["kiistanalaisia"], tilanne["odottaa_llm"], tilanne["hyvaksytty"], tilanne["hyl_llm"]) == (2, 1, 1, 1)
     rivi = next(r for r in mallit.hae_tilastot_yliopistoittain(TID) if r["KKID"] == 1)
     assert (rivi["Kiistanalainen"], rivi["OdottaaLLM"], rivi["LLMKasitelty"]) == (2, 1, 4)
+    # Kiista näkyy mukana-, hylätty- ja kiistanalaiset-listoissa, ei odottavissa; määrät täsmäävät
+    listat = {t: {r["KID"] for r in mallit.hae_kurssit_luokituksilla(TID, tila=t) if r["KID"] <= 5}
+              for t in ("mukana", "odottaa", "hylätty", "kiistanalaiset")}
+    assert listat == {"mukana": {1, 2, 4}, "odottaa": {5}, "hylätty": {2, 3, 4}, "kiistanalaiset": {2, 4}}
+    assert mallit.hae_tutkimuksen_tilamaarat(TID) == {
+        t: len(mallit.hae_kurssit_luokituksilla(TID, tila=t)) for t in listat}
+    assert [(p["Nimi"], p["Mukana"], p["Luokitteluperuste"]) for p in mallit.hae_mallien_paatokset(TID, 4)] == [
+        ("a", 0, "a4"), ("b", 1, "b4")]
     _korjaa(2, True)
     _korjaa(4, False)
     assert mallit.laske_kiistanalaiset(TID) == 0
@@ -121,6 +129,24 @@ def test_metasuodatus_poistaa_llm_paatokset(db):
     mallit.aseta_luokitukset(TID, [(1, None, "meta: odottaa LLM-seulontaa")])
     assert _tila(db)[1] == (None, None, None) and _tila(db)[2] == (1, 1, 1)
     assert 1 in _ehdokkaat(A) and 2 not in _ehdokkaat(A)
+
+
+@pytest.mark.parametrize("vertailu", [False, True])
+def test_metasuodatus_palauttaa_ihmisen_korjaaman_llm_jonoon(db, vertailu):
+    """Meta-suodatus ("Kaikki") nollaa myös ihmisen päätöksen: kurssi ajetaan uudelleen ja
+    mallien yksimielinen päätös tulee voimaan — kurssi ei jää pysyvästi odottamaan."""
+    from tietokanta import mallit
+    asetelmat = [A, B] if vertailu else [A]
+    if vertailu:
+        _lisaa_asetelma(db, B, 1)
+    for a in asetelmat:
+        _paata(a, {1: False})
+    _korjaa(1, True)
+    mallit.aseta_luokitukset(TID, [(1, None, "meta: odottaa LLM-seulontaa")])
+    for a in asetelmat:
+        assert 1 in _ehdokkaat(a)
+        _paata(a, {1: False})
+    assert _tila(db, "Mukana, Luokitteluperuste")[1] == (0, "a1")
 
 
 def test_testiajon_siirto_mallin_asetelmalle(db):

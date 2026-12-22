@@ -3,7 +3,7 @@ from tietokanta.yhteys import yhteys
 from tietokanta._yhteiset import (
     LUOKITUS_PAIVITYS, _TILA_EHTO, _hae_kaikki, _kurssi_suodatin_sql, _kysely, _lisaa_rivit,
     _rajaus, _rivit_dikteina, _suorita, _tutkimus_kurssi_scope, _vuosi_kattaa_sql,
-    luokitus_suppilo_sql, meta_hylkays_sql,
+    kiistanalainen_sql, luokitus_suppilo_sql, meta_hylkays_sql,
 )
 
 
@@ -112,28 +112,18 @@ def hae_meta_ehdokkaat(tid: int) -> list[dict] | None:
 
 def hae_tutkimuksen_tilamaarat(tid: int, kkid: int | None = None, taso: str | None = None,
                                hakusana: str | None = None) -> dict:
-    """Tutkimuksen kurssimäärät tiloittain (mukana/odottaa/hylätty), rajattuna
-    korkeakouluihin ja lukuvuoteen. Valinnainen yliopisto/taso/hakusana-suodatus
-    (samat kuin listauksessa, jotta välilehtien luvut vastaavat näkymää)."""
-    maarat = {"mukana": 0, "odottaa": 0, "hylätty": 0}
+    """Tutkimuksen kurssimäärät tiloittain (_TILA_EHTO), rajattuna korkeakouluihin ja
+    lukuvuoteen. Valinnainen yliopisto/taso/hakusana-suodatus (samat kuin listauksessa,
+    jotta välilehtien luvut vastaavat näkymää). Kiistanalainen lasketaan useaan tilaan."""
     where, params = _tutkimus_kurssi_scope(tid)
     suod_sql, suod_params = _kurssi_suodatin_sql(kkid, taso, hakusana)
-    with yhteys() as yht:
-        with yht.cursor() as kursori:
-            kursori.execute(
-                f"SELECT kl.Mukana, COUNT(*) FROM Kurssi k "
-                f"LEFT JOIN Kurssiluokitus kl ON k.KID = kl.KID AND kl.TID = %s "
-                f"WHERE {where}{suod_sql} GROUP BY kl.Mukana",
-                (tid, *params, *suod_params),
-            )
-            for mukana, n in kursori.fetchall():
-                if mukana is None:
-                    maarat["odottaa"] = n
-                elif mukana == 1:
-                    maarat["mukana"] = n
-                else:
-                    maarat["hylätty"] = n
-    return maarat
+    summat = ", ".join(f"COALESCE(SUM({ehto}), 0)" for ehto in _TILA_EHTO.values())
+    rivi = _kysely(
+        f"SELECT {summat} FROM Kurssi k "
+        f"LEFT JOIN Kurssiluokitus kl ON k.KID = kl.KID AND kl.TID = %s "
+        f"WHERE {where}{suod_sql}",
+        (tid, *params, *suod_params), lambda k: k.fetchone())
+    return {tila: int(n) for tila, n in zip(_TILA_EHTO, rivi)}
 
 
 # Sallitut järjestyssarakkeet (WebUI ▲▼-napit) — valkolista suojaa SQL-injektiolta.
@@ -158,7 +148,7 @@ def hae_kurssit_luokituksilla(tid: int, tila: str | None = None,
                               jarjesta: str | None = None,
                               suunta: str | None = None) -> list[dict]:
     """Tutkimuksen kurssit luokitustiloineen — rajattuna korkeakouluihin ja
-    lukuvuoteen. Valinnainen tila-välilehti (mukana/odottaa/hylätty), sivutus
+    lukuvuoteen. Valinnainen tila-välilehti (_TILA_EHTO), sivutus
     (koko=None palauttaa kaikki), yliopisto/taso/hakusana-suodatus sekä
     sarakejärjestys (jarjesta = valkolistattu sarake, suunta = nouseva/laskeva).
     """
@@ -173,7 +163,8 @@ def hae_kurssit_luokituksilla(tid: int, tila: str | None = None,
     return _hae_kaikki(
         f"SELECT k.KID, k.KKID, k.LahdeId, k.KurssiNimi, k.Koodi, k.Taso, k.Oppiaine, "
         f"k.Opintopisteet, k.Opetusvuosi, kl.Mukana, kl.Luokitteluperuste, "
-        f"kl.KayttajaNimi AS Hyvaksyja, kl.LlmMukanaLkm, kl.LlmLkm "
+        f"kl.KayttajaNimi AS Hyvaksyja, kl.LlmMukanaLkm, kl.LlmLkm, "
+        f"{kiistanalainen_sql()} AS Kiistanalainen "
         f"FROM Kurssi k LEFT JOIN Kurssiluokitus kl ON k.KID = kl.KID AND kl.TID = %s "
         f"WHERE {where}{tila_sql}{suod_sql}{jarj_sql}{raja_sql}",
         (tid, *params, *suod_params, *raja_params),
