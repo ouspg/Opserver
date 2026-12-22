@@ -130,8 +130,9 @@ def aja_ymparisto():
          patch("arviointi.llmarviointi.kutsu.kysy", return_value=LLM_VASTAUS) as kysy, \
          patch("arviointi.llmarviointi.mallit.vaadi_ensisijainen_asetelma", return_value={"Malli": "m"}), \
          patch("arviointi.llmarviointi.mallit.aseta_vastaukset") as aseta, \
+         patch("arviointi.llmarviointi.mallit.laske_kiistanalaiset", return_value=0) as kiistat, \
          patch("arviointi.llmarviointi._lue_jarjestelmakehote", return_value="system"):
-        yield SimpleNamespace(kysymykset=kysymykset, kurssit=kurssit, olemassa=olemassa,
+        yield SimpleNamespace(kiistat=kiistat, kysymykset=kysymykset, kurssit=kurssit, olemassa=olemassa,
                               kysy=kysy, aseta=aseta)
 
 
@@ -460,3 +461,11 @@ def test_selvita_tyo_ei_lataa_kuvauksia():
          patch("arviointi.llmarviointi._lue_jarjestelmakehote", return_value="system"):
         llmarviointi._selvita_tyo(TUTKIMUS)
     assert mock_valitut.call_args.kwargs["kuvaukset"] is False
+
+
+def test_aja_estyy_ratkaisemattomista_kiistoista(aja_ymparisto):
+    """Mallien erimielisyydet on ratkaistava ennen arviointia; estoa ei voi ohittaa kutsumalla aja():a."""
+    aja_ymparisto.kiistat.return_value = 12
+    with pytest.raises(ValueError, match="12 kiistanalaista"):
+        llmarviointi.aja(TUTKIMUS)
+    aja_ymparisto.kysy.assert_not_called()

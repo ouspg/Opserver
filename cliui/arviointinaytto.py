@@ -126,6 +126,9 @@ def _aja_llm(stdscr, tutkimus: dict, vain_yksi_era: bool = False) -> None:
     from tietokanta import testimallit
     otsikko = "LLM-arviointi (yksi erä)" if vain_yksi_era else "LLM-arviointi"
     piirra_otsikko(stdscr, f"{otsikko} — {tutkimus['LuokittelunNimi']}")
+    if esto := llmarviointi.kiistaesto(tutkimus["TID"]):
+        nayta_viesti(stdscr, esto)
+        return
 
     # Varoita siirtämättömistä testiajoista: ne käsiteltäisiin nyt uudelleen,
     # ellei niitä siirretä ensin varsinaiseen aineistoon. Kevyt tiivistehaku
