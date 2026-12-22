@@ -33,6 +33,7 @@ def test_aseta_asetelmat_synkronoi_yhdessa_transaktiossa(mock_yhteys):
     """Säilyvä (TMID) saa vain uuden järjestyksen, uusi lisätään nimen kera,
     listasta puuttuvat poistetaan — kaikki yhdellä yhteydellä."""
     yht, kursori = mock_yhteys
+    kursori.rowcount = 0   # mitään ei poistunut → ei koostusta
     ma.aseta_asetelmat(5, [{"TMID": 3, "Malli": "x"},
                            {"Malli": "a/b", "Ajatteluponnistus": "", "Lampotila": 0.0}])
     assert ma.yhteys.call_count == 1
@@ -45,8 +46,11 @@ def test_aseta_asetelmat_synkronoi_yhdessa_transaktiossa(mock_yhteys):
 
 def test_aseta_tyhja_lista_poistaa_kaikki(mock_yhteys):
     _, kursori = mock_yhteys
+    kursori.rowcount = 2
     ma.aseta_asetelmat(5, [])
-    assert kursori.execute.call_args.args == ("DELETE FROM TutkimusMalli WHERE TID = %s", (5,))
+    poisto, koostus = kursori.execute.call_args_list
+    assert poisto.args == ("DELETE FROM TutkimusMalli WHERE TID = %s", (5,))
+    assert "UPDATE Kurssiluokitus" in koostus.args[0]
 
 
 def test_kirjaa_llm_kutsu_poimii_ajattelutokenit_ja_kustannuksen(mock_yhteys):

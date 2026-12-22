@@ -234,7 +234,7 @@ def hae_tilastot_yliopistoittain(tid: int) -> list[dict]:
 
             for r in rivit:
                 for avain in ("KurssiYhteensa", "Mukana", "OdottaaLLM", "MetaHylatty",
-                              "LLMHylatty", "Luokiteltu", "MetaHylkaama", "MukanaTarkistettu"):
+                              "LLMHylatty", "Luokiteltu", "MetaHylkaama", "Kiistanalainen", "MukanaTarkistettu"):
                     r[avain] = int(r[avain] or 0)
                 r["OdottaaMeta"] = r["KurssiYhteensa"] - r["Luokiteltu"]
                 r["LLMlle"] = r["Luokiteltu"] - r["MetaHylkaama"]

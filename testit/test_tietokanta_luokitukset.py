@@ -15,7 +15,7 @@ class TestLaskeLuokittelemattomat:
             assert mallit.laske_luokittelutyo(1, "tiiv-x") == (7, 3)
         kursori.execute.assert_called_once()
         sql, params = kursori.execute.call_args[0]
-        assert "COUNT(*)" in sql and "SUM(kl.KID IS NULL OR kl.Mukana IS NULL)" in sql
+        assert "COUNT(*)" in sql and "SUM(kl.Mukana IS NULL)" in sql
         assert "k.*" not in sql and "OpsKuvaus" not in sql and "ORDER BY" not in sql
         assert "Kehotetiiviste" in sql and "k.KKID IN" in sql
         assert list(params) == [1, "tiiv-x", 1, 5]
@@ -28,7 +28,7 @@ class TestHaeTutkimuksenTilanne:
     def test_kokoaa_suppilon_aggregaateista(self, mock_yhteys):
         yht, kursori = mock_yhteys
         # järjestys: COUNT(*) Kurssi, (rajaus), kurssi-agg, luokitus-agg
-        kursori.fetchone.side_effect = [(100,), (80, 65), (10, 5, 30, 15, 60)]
+        kursori.fetchone.side_effect = [(100,), (80, 65), (10, 5, 30, 15, 60, 32, 2)]
         with patch("tietokanta.luokitukset._rajaus", return_value=("2025-2026", [1, 2])):
             t = mallit.hae_tutkimuksen_tilanne(1)
         assert t == {
@@ -37,13 +37,14 @@ class TestHaeTutkimuksenTilanne:
             "oppilaitos_lapi": 65, "oppilaitos_hyl": 15,
             "odottaa_meta": 5,          # in_scope 65 − luok 60
             "hyl_meta": 30, "odottaa_llm": 5, "hyl_llm": 15, "hyvaksytty": 10,
+            "kiistanalaisia": 2,
         }
 
     def test_kayttaa_jaettua_suppiloaggregaattia(self, mock_yhteys):
         """Sama meta/LLM-erottelu kuin raportin per-yliopisto-tilastoissa."""
         from tietokanta._yhteiset import luokitus_suppilo_sql
         yht, kursori = mock_yhteys
-        kursori.fetchone.side_effect = [(100,), (80, 65), (10, 5, 30, 15, 60, 32)]
+        kursori.fetchone.side_effect = [(100,), (80, 65), (10, 5, 30, 15, 60, 32, 0)]
         with patch("tietokanta.luokitukset._rajaus", return_value=("2025-2026", [1, 2])):
             t = mallit.hae_tutkimuksen_tilanne(1)
         assert luokitus_suppilo_sql() in kursori.execute.call_args_list[-1][0][0]
@@ -149,7 +150,7 @@ class TestTutkimuksenTilanne:
         (SQL:n semantiikka varmennettu erikseen MySQL:ää vasten.)"""
         yht, kursori = mock_yhteys
         # järjestys: COUNT(*) Kurssi, rajaus (fetchall), kurssi-agg, luokitus-agg
-        kursori.fetchone.side_effect = [(7,), (6, 5), (1, 1, 1, 1, 4)]
+        kursori.fetchone.side_effect = [(7,), (6, 5), (1, 1, 1, 1, 4, 1, 0)]
         kursori.fetchall.return_value = [("2025-2026", 1)]
         t = mallit.hae_tutkimuksen_tilanne(1)
         assert t["kursseja_yht"] == 7
@@ -166,8 +167,9 @@ class TestKurssiluokitus:
     def test_aseta_luokitukset_monirivinen_upsert(self, mock_yhteys):
         yht, kursori = mock_yhteys
         mallit.aseta_luokitukset(1, [(7, True, "Relevantti"), (8, None, "meta: odottaa")], "m", tiiviste="t")
-        kursori.execute.assert_called_once()
-        sql, params = kursori.execute.call_args[0]
+        poisto, lisays = (c.args for c in kursori.execute.call_args_list)
+        assert "DELETE FROM LlmLuokitus" in poisto[0] and poisto[1] == (1, 7, 8)
+        sql, params = lisays
         assert "INSERT INTO Kurssiluokitus" in sql and sql.count("(%s,%s,%s,%s,%s,%s)") == 2
         assert params == [1, 7, True, "Relevantti", "m", "t", 1, 8, None, "meta: odottaa", "m", "t"]
 
@@ -175,7 +177,7 @@ class TestKurssiluokitus:
         """Iso erä pilkotaan (paketin koko), mutta yksi kierros per 500 riviä."""
         yht, kursori = mock_yhteys
         mallit.aseta_luokitukset(1, [(k, False, "x") for k in range(1201)])
-        assert kursori.execute.call_count == 3
+        assert kursori.execute.call_count == 4  # raakapäätösten poisto + 3 palaa
 
     def test_hae_luokitukset_suodattaa_tid_ja_mukana(self, mock_yhteys):
         yht, kursori = mock_yhteys

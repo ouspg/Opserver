@@ -118,8 +118,6 @@ class TestHitlRivitEivatSotkeLaskentaa:
         kursori.fetchone.return_value = (3,)
         testimallit.siirra_testiajo_arviointi("ajo1")
         assert "HyvaksyjaNimi = NULL" in kursori.execute.call_args[0][0]
-        testimallit.siirra_testiajo_luokittelu("ajo1")
-        assert "KayttajaNimi = NULL" in kursori.execute.call_args[0][0]
 
     def test_hae_vastaukset_oletuksena_kaikki_kurssit(self, mock_yhteys):
         yht, kursori = mock_yhteys

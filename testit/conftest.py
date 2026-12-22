@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 _YHTEYDEN_AVAAJAT = ("_yhteiset", "kurssit", "tutkimukset", "luokitukset", "vastaukset", "listayhdistys",
-                     "raportti", "testimallit", "malliasetelmat")
+                     "raportti", "testimallit", "malliasetelmat", "llmluokitukset")
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def mock_yhteys():
 @pytest.fixture
 def oletusasetelma():
     """Tutkimuksen ensisijainen malliasetelma ilman kantaa (LLM-vaiheiden testit)."""
-    asetelmat = [{"Malli": "m"}]
+    asetelmat = [{"TMID": 1, "Malli": "m", "Nimi": "m"}]
     # julkisivu (mallit.hae_asetelmat) on oma nimisidontansa → patchataan molemmat
     with patch("tietokanta.malliasetelmat.hae_asetelmat", return_value=asetelmat) as hae, \
          patch("tietokanta.mallit.hae_asetelmat", return_value=asetelmat):

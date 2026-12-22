@@ -31,7 +31,7 @@ def aja(tutkimus: dict, edistyminen_cb=None, kohde: str = "uudet") -> tuple[int,
 
     kohde valitsee mitkä in-scope-kurssit (uudelleen)luokitellaan:
       "uudet"      — vain vielä luokittelemattomat (oletus)
-      "kaikki"     — kaikki, korvaa myös LLM-päätökset
+      "kaikki"     — kaikki, korvaa myös LLM-päätökset (kaikkien asetelmien)
       "hylatyt"    — vain meta-hylätyt (esim. kun oppiaine lisätty rajaukseen)
       "hyvaksytyt" — vain meta-läpäisseet (esim. kun oppiaine poistettu rajauksesta)
     Palauttaa (läpäisseet, käsitelty).
@@ -87,7 +87,9 @@ def _kuuluu_kohteeseen(luokitus: dict | None, kohde: str) -> bool:
     mukana = luokitus.get("Mukana")
     on_meta = (luokitus.get("Luokitteluperuste") or "").startswith("meta:")
     if kohde == "hyvaksytyt":
-        return mukana is None  # meta-läpäisseet (odottaa LLM-seulontaa)
+        # meta-läpäisseet (odottaa LLM-seulontaa); kiistanalaisella kurssilla Mukana on
+        # myös NULL, mutta peruste on LLM:n
+        return mukana is None and (on_meta or not luokitus.get("Luokitteluperuste"))
     if kohde == "hylatyt":
         return mukana in (0, False) and on_meta  # meta-hylätyt (ei LLM-hylätyt)
     return False

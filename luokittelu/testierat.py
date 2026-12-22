@@ -60,7 +60,7 @@ def aja_testierat(tutkimus: dict, erakoko: int, montako_era: int,
     malli = asetelma["Malli"]
 
     # Satunnaisotos ilman takaisinpanoa → sama kurssi ei voi osua kahteen erään.
-    kandidaatit = mallit.hae_luokittelemattomat_kevyet(tid, tiiv)
+    kandidaatit = mallit.hae_luokittelemattomat_kevyet(tid, tiiv, asetelma["TMID"])
     otos = random.sample(kandidaatit, min(erakoko * montako_era, len(kandidaatit)))
     erat = [otos[i : i + erakoko] for i in range(0, len(otos), erakoko)]
 

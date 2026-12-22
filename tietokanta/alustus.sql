@@ -73,6 +73,8 @@ CREATE TABLE IF NOT EXISTS `Kurssiluokitus` (
   `Kehotetiiviste` varchar(64) DEFAULT NULL,
   `KayttajaNimi` varchar(255) DEFAULT NULL,
   `Sahkoposti` varchar(255) DEFAULT NULL,
+  `LlmMukanaLkm` int DEFAULT NULL,
+  `LlmLkm` int DEFAULT NULL,
   PRIMARY KEY (`KLID`),
   UNIQUE KEY `uniikki_tid_kid` (`TID`,`KID`),
   KEY `KID` (`KID`),
@@ -148,6 +150,22 @@ CREATE TABLE IF NOT EXISTS `LlmKutsu` (
   KEY `TMID` (`TMID`),
   CONSTRAINT `LlmKutsu_ibfk_1` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE,
   CONSTRAINT `LlmKutsu_ibfk_2` FOREIGN KEY (`TMID`) REFERENCES `TutkimusMalli` (`TMID`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE TABLE IF NOT EXISTS `LlmLuokitus` (
+  `TID` int NOT NULL,
+  `KID` int NOT NULL,
+  `TMID` int NOT NULL,
+  `Mukana` tinyint(1) NOT NULL,
+  `Luokitteluperuste` text,
+  `Malli` varchar(120) DEFAULT NULL,
+  `Kehotetiiviste` varchar(64) DEFAULT NULL,
+  `Aikaleima` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`TID`,`KID`,`TMID`),
+  KEY `KID` (`KID`),
+  KEY `TMID` (`TMID`),
+  CONSTRAINT `LlmLuokitus_ibfk_1` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE,
+  CONSTRAINT `LlmLuokitus_ibfk_2` FOREIGN KEY (`KID`) REFERENCES `Kurssi` (`KID`) ON DELETE CASCADE,
+  CONSTRAINT `LlmLuokitus_ibfk_3` FOREIGN KEY (`TMID`) REFERENCES `TutkimusMalli` (`TMID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 CREATE TABLE IF NOT EXISTS `RaporttiOsio` (
   `RID` int NOT NULL AUTO_INCREMENT,

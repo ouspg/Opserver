@@ -49,10 +49,57 @@ def laske_tiiviste(tutkimus: dict) -> str:
     return tiiviste.luokittelu(tutkimus["Luokittelukehote"], _lue_jarjestelmakehote())
 
 
-def aja(tutkimus: dict, edistyminen_cb=None) -> tuple[int, int, int]:
-    """Luokittelee meta-suodatuksen läpäisseet kurssit LLM:llä.
+def ajettavat_asetelmat(tutkimus: dict) -> list[dict | None]:
+    """Asetelmat, joilla luokittelu ajetaan. [None] = tyhjä valintakehote: meta-luokittelu
+    hyväksyy kaikki meta-läpäisseet ilman LLM:ää."""
+    if not (tutkimus["Luokittelukehote"] or "").strip():
+        return [None]
+    return mallit.vaadi_asetelmat(tutkimus["TID"])
 
-    Palauttaa (mukana, hylätty, luokittelematta). Idempotentti. Ajaa passeja
+
+def laske_tyo(tutkimus: dict, tiiviste: str) -> tuple[int, int]:
+    """(uudet, uudelleen) ajettavat luokittelut kaikkien asetelmien summana."""
+    maarat = [mallit.laske_luokittelutyo(tutkimus["TID"], tiiviste, a and a["TMID"])
+              for a in ajettavat_asetelmat(tutkimus)]
+    return sum(u for u, _ in maarat), sum(v for _, v in maarat)
+
+
+def aja(tutkimus: dict, edistyminen_cb=None, asetelma_cb=None) -> tuple[int, int, int]:
+    """Luokittelee meta-suodatuksen läpäisseet kurssit LLM:llä, malliasetelma kerrallaan.
+
+    Palauttaa (mukana, hylätty, luokittelematta) asetelmien päätösten summana.
+    asetelma_cb(asetelma, nro, lkm) kutsutaan ennen kunkin asetelman ajoa.
+    Muut: ks. _aja_asetelma.
+    """
+    tid = tutkimus["TID"]
+    asetelmat = ajettavat_asetelmat(tutkimus)
+    if asetelmat == [None]:
+        # (Meta-hylätyt eivät ole ehdokkaita.)
+        tiiv = laske_tiiviste(tutkimus)
+        kandidaatit = mallit.hae_luokittelemattomat_kevyet(tid, tiiv)
+        perustelu = "Valittu meta-tietojen perusteella (ei valintakehotetta)."
+        mallit.aseta_luokitukset(tid, [(k["KID"], True, perustelu) for k in kandidaatit], "", tiiviste=tiiv)
+        n = len(kandidaatit)
+        if n and edistyminen_cb:
+            edistyminen_cb(n, n, 1, 1, n, 0, 0,  # kaikki mukaan
+                           {"menetetyt_erat": 0, "menetetyt_kurssit": 0, "ilman_vastausta": 0})
+        return n, 0, 0
+
+    summat = [0, 0, 0]
+    for nro, asetelma in enumerate(asetelmat, 1):
+        if asetelma_cb:
+            asetelma_cb(asetelma, nro, len(asetelmat))
+        *tulos, keskeytetty = _aja_asetelma(tutkimus, asetelma, edistyminen_cb)
+        summat = [a + b for a, b in zip(summat, tulos)]
+        if keskeytetty:
+            break
+    return tuple(summat)
+
+
+def _aja_asetelma(tutkimus: dict, asetelma: dict, edistyminen_cb) -> tuple[int, int, int, bool]:
+    """Yhden asetelman ajo → (mukana, hylätty, luokittelematta, keskeytetty).
+
+    Idempotentti. Ajaa passeja
     kunnes kaikki ehdokkaat on luokiteltu tai passi ei enää edisty — silloin
     loput jäävät luokittelematta (esim. erä katkeaa token-kattoon joka kerta →
     pienennä LUOKITTELU_ERAKOKO). Yksittäisen erän epäonnistuminen (katkennut/
@@ -70,22 +117,11 @@ def aja(tutkimus: dict, edistyminen_cb=None) -> tuple[int, int, int]:
 
     # Tiiviste mukana → ajaa myös vanhentuneen kehotteen tulokset uudelleen,
     # mutta ei jo täsmäävän kehotteen tuloksia (säästää LLM-kuluja).
-    kandidaatit = mallit.hae_luokittelemattomat_kevyet(tid, tiiv)
+    tmid = asetelma["TMID"]
+    kandidaatit = mallit.hae_luokittelemattomat_kevyet(tid, tiiv, tmid)
     if not kandidaatit:
-        return 0, 0, 0
+        return 0, 0, 0, False
 
-    # Tyhjä valintakehote → meta-luokittelu: hyväksy kaikki meta-läpäisseet
-    # kurssit suoraan ilman LLM-vaihetta. (Meta-hylätyt eivät ole ehdokkaita.)
-    if not (luokittelukehote or "").strip():
-        perustelu = "Valittu meta-tietojen perusteella (ei valintakehotetta)."
-        mallit.aseta_luokitukset(tid, [(k["KID"], True, perustelu) for k in kandidaatit], "", tiiviste=tiiv)
-        n = len(kandidaatit)
-        if edistyminen_cb:
-            edistyminen_cb(n, n, 1, 1, n, 0, 0)  # kaikki mukaan
-        return n, 0, 0
-
-    asetelma = mallit.vaadi_ensisijainen_asetelma(tid)
-    malli = asetelma["Malli"]
     koko = erakoko()
     yhteensa = len(kandidaatit)
     mukana = 0
@@ -135,7 +171,7 @@ def aja(tutkimus: dict, edistyminen_cb=None) -> tuple[int, int, int]:
                     menetetyt_kurssit += len(erä)
                 tulokset = kurssimuoto.siivoa_tulokset(tulokset, {k["KID"] for k in erä})
                 rivit = [(t["id"], bool(t.get("mukana")), t.get("perustelu", "")) for t in tulokset]
-                mallit.aseta_luokitukset(tid, rivit, malli, tiiviste=tiiv)  # yksi kierros per erä
+                mallit.tallenna_llm_luokitukset(tid, asetelma, rivit, tiiviste=tiiv)
                 saadut = {kid for kid, _, _ in rivit}
                 mukaan_nyt = sum(1 for _, m, _ in rivit if m)
                 mukana += mukaan_nyt
@@ -162,8 +198,8 @@ def aja(tutkimus: dict, edistyminen_cb=None) -> tuple[int, int, int]:
             break  # jo tallennetut säilyvät; loput luokitellaan seuraavalla ajolla
         if passin_paatokset == 0:
             break  # ei edistystä → loput epäonnistuvat pysyvästi (kandidaatit jää jäljelle)
-        kandidaatit = mallit.hae_luokittelemattomat_kevyet(tid, tiiv)
+        kandidaatit = mallit.hae_luokittelemattomat_kevyet(tid, tiiv, tmid)
         if not kandidaatit:
             break
 
-    return mukana, hylätty, len(kandidaatit)
+    return mukana, hylätty, len(kandidaatit), keskeytetty

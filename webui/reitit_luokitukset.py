@@ -62,9 +62,17 @@ def api_tutkimus_luokitukset(tutkimus: TutkimusSlugista, tila: Optional[str] = N
         kid = d["KID"]
         korjaukset = historia.get(kid, [])
         d["HitlKorjaukset"] = korjaukset
-        # Tekoälyn alkuperäinen tila: ensimmäisen korjauksen käänteinen
-        d["AiMukana"] = (not korjaukset[0]["UusiTila"]) if korjaukset else d.get("Mukana")
+        d["AiMukana"] = _ai_mukana(d, korjaukset)
     return rivit
+
+
+def _ai_mukana(rivi: dict, korjaukset: list[dict]) -> bool | None:
+    """Tekoälyn päätös: malliasetelmien yksimielinen kanta, erimielisyys = None.
+    Ilman LLM-päätöstä (meta-suodatus) ensimmäisen korjauksen käänteinen."""
+    lkm, mukana = rivi.get("LlmLkm"), rivi.get("LlmMukanaLkm")
+    if lkm:
+        return None if 0 < mukana < lkm else mukana == lkm
+    return (not korjaukset[0]["UusiTila"]) if korjaukset else rivi.get("Mukana")
 
 
 class HitlPyynto(BaseModel):

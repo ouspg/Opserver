@@ -3,44 +3,55 @@ from tietokanta.yhteys import yhteys
 from tietokanta._yhteiset import (
     LUOKITUS_PAIVITYS, _TILA_EHTO, _hae_kaikki, _kurssi_suodatin_sql, _kysely, _lisaa_rivit,
     _rajaus, _rivit_dikteina, _suorita, _tutkimus_kurssi_scope, _vuosi_kattaa_sql,
-    luokitus_suppilo_sql,
+    luokitus_suppilo_sql, meta_hylkays_sql,
 )
 
 
 # --- Luokittelun apufunktiot ---
 
-def _luokittelemattomat_ehto(tid: int, tiiviste: str | None) -> tuple[str, tuple]:
+def _luokittelemattomat_ehto(tid: int, tiiviste: str | None, tmid: int | None) -> tuple[str, tuple]:
     """Jaettu FROM+JOIN+WHERE + parametrit luokittelemattomille kursseille.
 
-    Aina mukana: kurssit joilla ei ole luokitusriviä tai Mukana IS NULL
-    (meta-suodatuksen läpäisseet, jotka odottavat LLM:ää). Jos tiiviste annetaan:
-    lisäksi aiemmin LLM-luokitellut kurssit, joiden tallennettu Kehotetiiviste
-    eroaa nykyisestä (kehote muuttunut), pois lukien ihmisen HITL-korjaamat.
+    tmid annettuna (LLM-ajo) ehdokkaita ovat meta-suodatuksen hylkäämiä lukuun ottamatta
+    kurssit, joilta puuttuu tämän asetelman päätös tai se on tehty eri kehotteella.
+    Tiivisteetön vanha päätös kelpaa. Ihmisen korjaamia ei ajeta uudelleen.
+    Vertailussa (useita asetelmia) säännöt ovat tiukemmat, jotta tulokset ovat vertailukelpoisia:
+    myös ihmisen ratkaisemat ajetaan (niihin verrataan; lopullinen päätös ei muutu), ja
+    päätöksen on oltava nykyisellä kehotteella ja asetelman omalla mallilla tehty.
+
+    tmid=None (luokittelu ilman valintakehotetta, ei LLM:ää): kurssit, joilla ei ole
+    luokitusriviä tai Mukana IS NULL, ja tiivisteen kanssa myös muulla kehotteella
+    luokitellut, pois lukien ihmisen korjaamat.
 
     Ehdokkaat rajataan tutkimuksen lukuvuoteen ja korkeakouluihin samoin kuin
     meta-suodatuksessa — muuten rajauksen ulkopuoliset kurssit (väärä vuosi /
     korkeakoulu) joutuisivat LLM-ajoon, koska niillä ei ole meta-riviä.
     """
     scope_where, sp = _tutkimus_kurssi_scope(tid)
-    scope_sql = f" AND {scope_where}"
-    if tiiviste is None:
-        ehto = f"""
-            FROM Kurssi k
-            LEFT JOIN Kurssiluokitus kl ON k.KID = kl.KID AND kl.TID = %s
-            WHERE (kl.KID IS NULL OR kl.Mukana IS NULL){scope_sql}
-        """
-        return ehto, (tid, *sp)
-    ehto = f"""
+    ei_hitl = "NOT EXISTS (SELECT 1 FROM HitlKorjaus h WHERE h.TID = %s AND h.KID = k.KID)"
+    alku = """
         FROM Kurssi k
-        LEFT JOIN Kurssiluokitus kl ON k.KID = kl.KID AND kl.TID = %s
+        LEFT JOIN Kurssiluokitus kl ON k.KID = kl.KID AND kl.TID = %s"""
+    if tmid is not None:
+        return f"""{alku}
+        LEFT JOIN LlmLuokitus ll ON ll.TID = %s AND ll.KID = k.KID AND ll.TMID = %s
+        CROSS JOIN (SELECT MAX(IF(TMID = %s, Malli, NULL)) AS Malli, COUNT(*) > 1 AS Vertailu
+                    FROM TutkimusMalli WHERE TID = %s) tm
+        WHERE NOT {meta_hylkays_sql()}
+          AND (ll.KID IS NULL
+               OR (ll.Kehotetiiviste IS NOT NULL AND NOT (ll.Kehotetiiviste <=> %s))
+               OR (tm.Vertailu AND (ll.Kehotetiiviste IS NULL OR NOT (ll.Malli <=> tm.Malli))))
+          AND (tm.Vertailu OR {ei_hitl}) AND {scope_where}
+        """, (tid, tid, tmid, tmid, tid, tiiviste, tid, *sp)
+    if tiiviste is None:
+        return f"{alku} WHERE (kl.KID IS NULL OR kl.Mukana IS NULL) AND {scope_where}", (tid, *sp)
+    return f"""{alku}
         WHERE (kl.KID IS NULL
            OR kl.Mukana IS NULL
            OR (kl.Kehotetiiviste IS NOT NULL
                AND NOT (kl.Kehotetiiviste <=> %s)
-               AND NOT EXISTS (SELECT 1 FROM HitlKorjaus h
-                               WHERE h.TID = %s AND h.KID = k.KID))){scope_sql}
-    """
-    return ehto, (tid, tiiviste, tid, *sp)
+               AND {ei_hitl})) AND {scope_where}
+    """, (tid, tiiviste, tid, *sp)
 
 
 # Kurssin kentät ilman OpsKuvausta: ainoa raskas kenttä (mediumtext, ka. 6,3 kB
@@ -49,7 +60,8 @@ _KEVYET_SARAKKEET = ("KID", "KKID", "LahdeId", "Koodi", "KurssiNimi",
                      "Taso", "Oppiaine", "Opintopisteet", "Opetusvuosi")
 
 
-def hae_luokittelemattomat_kevyet(tid: int, tiiviste: str | None = None) -> list[dict]:
+def hae_luokittelemattomat_kevyet(tid: int, tiiviste: str | None = None,
+                                  tmid: int | None = None) -> list[dict]:
     """LLM-seulontaa odottavat kurssit ilman OpsKuvausta. Ehto: _luokittelemattomat_ehto.
 
     Koko ehdokasjoukko OpsKuvauksineen on kymmeniä megatavuja (mitattu: 7 696
@@ -61,16 +73,18 @@ def hae_luokittelemattomat_kevyet(tid: int, tiiviste: str | None = None) -> list
     ORDER BY KID (ei KurssiNimi): järjestys vaikuttaa vain erien ryhmittelyyn,
     eikä nimen mukaiselle lajittelulle ole indeksiä → filesort koko joukolle.
     """
-    ehto, params = _luokittelemattomat_ehto(tid, tiiviste)
+    ehto, params = _luokittelemattomat_ehto(tid, tiiviste, tmid)
     sarakkeet = ", ".join(f"k.{s}" for s in _KEVYET_SARAKKEET)
     return _hae_kaikki(f"SELECT {sarakkeet} {ehto} ORDER BY k.KID", params)
 
 
-def laske_luokittelutyo(tid: int, tiiviste: str) -> tuple[int, int]:
-    """(uudet, vanhentuneet): vielä LLM-luokittelemattomat ja vanhentuneen kehotteen
-    tulokset yhdellä COUNT-kyselyllä (ei rivinoutoa, ei kahta kierrosta)."""
-    ehto, params = _luokittelemattomat_ehto(tid, tiiviste)
-    kaikki, uudet = _kysely(f"SELECT COUNT(*), COALESCE(SUM(kl.KID IS NULL OR kl.Mukana IS NULL), 0) {ehto}",
+def laske_luokittelutyo(tid: int, tiiviste: str, tmid: int | None = None) -> tuple[int, int]:
+    """(uudet, uudelleen): kurssit vailla mitään päätöstä ja jo kertaalleen luokitellut,
+    jotka asetelma ajaa (kehote muuttunut tai uusi asetelma) — yhdellä COUNT-kyselyllä
+    (ei rivinoutoa, ei kahta kierrosta)."""
+    ehto, params = _luokittelemattomat_ehto(tid, tiiviste, tmid)
+    uusi = "kl.Mukana IS NULL" + ("" if tmid is None else " AND ll.KID IS NULL")
+    kaikki, uudet = _kysely(f"SELECT COUNT(*), COALESCE(SUM({uusi}), 0) {ehto}",
                             params, lambda k: k.fetchone())
     return int(uudet), int(kaikki) - int(uudet)
 
@@ -158,7 +172,7 @@ def hae_kurssit_luokituksilla(tid: int, tila: str | None = None,
     return _hae_kaikki(
         f"SELECT k.KID, k.KKID, k.LahdeId, k.KurssiNimi, k.Koodi, k.Taso, k.Oppiaine, "
         f"k.Opintopisteet, k.Opetusvuosi, kl.Mukana, kl.Luokitteluperuste, "
-        f"kl.KayttajaNimi AS Hyvaksyja "
+        f"kl.KayttajaNimi AS Hyvaksyja, kl.LlmMukanaLkm, kl.LlmLkm "
         f"FROM Kurssi k LEFT JOIN Kurssiluokitus kl ON k.KID = kl.KID AND kl.TID = %s "
         f"WHERE {where}{tila_sql}{suod_sql}{jarj_sql}{raja_sql}",
         (tid, *params, *suod_params, *raja_params),
@@ -207,9 +221,18 @@ def hae_hitl_historia(tid: int, kidit: list[int]) -> list[dict]:
 
 def aseta_luokitukset(tid: int, rivit: list[tuple], malli: str = "",
                       tiiviste: str | None = None) -> None:
-    """Luokitukset yhdellä monirivisellä upsertilla. rivit: (kid, mukana, perustelu)."""
+    """Muu kuin LLM:n päätös (meta-suodatus, luokittelu ilman valintakehotetta) monirivisellä
+    upsertilla. rivit: (kid, mukana, perustelu). Korvaa kurssien LLM-päätökset, joten myös
+    asetelmien raakapäätökset poistetaan — muuten LLM ei ajaisi kursseja uudelleen.
+    LLM-päätökset: tallenna_llm_luokitukset."""
+    if not rivit:
+        return
     with yhteys() as yht:
         with yht.cursor() as kursori:
+            kursori.execute(
+                f"DELETE FROM LlmLuokitus WHERE TID = %s AND KID IN ({','.join(['%s'] * len(rivit))})",
+                (tid, *(kid for kid, _, _ in rivit)),
+            )
             _lisaa_rivit(
                 kursori,
                 "INSERT INTO Kurssiluokitus (TID, KID, Mukana, Luokitteluperuste, Malli, Kehotetiiviste)",
@@ -279,7 +302,8 @@ def hae_tutkimuksen_tilanne(tid: int) -> dict:
                 return {"kursseja_yht": kursseja_yht, "vuosi_lapi": 0,
                         "vuosi_hyl": kursseja_yht, "oppilaitos_lapi": 0,
                         "oppilaitos_hyl": 0, "odottaa_meta": 0, "hyl_meta": 0,
-                        "odottaa_llm": 0, "hyl_llm": 0, "hyvaksytty": 0}
+                        "odottaa_llm": 0, "hyl_llm": 0, "hyvaksytty": 0,
+                        "kiistanalaisia": 0}
 
             vuosi_sql, vp = _vuosi_kattaa_sql("k.Opetusvuosi", lukuvuosi)
             kk = ",".join(["%s"] * len(korkeakoulut)) if korkeakoulut else "NULL"
@@ -308,8 +332,8 @@ def hae_tutkimuksen_tilanne(tid: int) -> dict:
                     WHERE ({vuosi_sql}) AND k.KKID IN ({kk})""",
                 (tid, *vp, *korkeakoulut),
             )
-            hyvaksytty, odottaa_llm, hyl_meta, hyl_llm, luok_maara = (
-                int(x) for x in kursori.fetchone()[:5])
+            hyvaksytty, odottaa_llm, hyl_meta, hyl_llm, luok_maara, _, kiistanalaisia = (
+                int(x) for x in kursori.fetchone())
 
     return {
         "kursseja_yht": kursseja_yht,
@@ -322,6 +346,7 @@ def hae_tutkimuksen_tilanne(tid: int) -> dict:
         "odottaa_llm": odottaa_llm,
         "hyl_llm": hyl_llm,
         "hyvaksytty": hyvaksytty,
+        "kiistanalaisia": kiistanalaisia,
     }
 
 
