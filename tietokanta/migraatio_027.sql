@@ -42,23 +42,14 @@ CREATE TABLE IF NOT EXISTS LlmKutsu (
     CONSTRAINT LlmKutsu_ibfk_2 FOREIGN KEY (TMID) REFERENCES TutkimusMalli (TMID) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- Olemassa oleville tutkimuksille ensisijainen asetelma yleisimmästä jo käytetystä
--- mallista (luokitukset + arviointivastaukset). Ponnistus ja lämpötila jäävät
--- NULLiksi (SQL ei näe .env:n LLM_REASONING_EFFORTia) → tarkistetaan CLIUI:ssa.
+-- Jokaiselle olemassa olevalle tutkimukselle ensisijainen asetelma = se, jolla
+-- tuotanto on tähän asti ajanut (.env: LLM_MODEL=google/gemini-3.1-flash-lite,
+-- LLM_REASONING_EFFORT=low; lämpötilaa ei lähetetty → NULL). SQL ei näe .env:iä,
+-- joten arvot on kirjattu tähän. Näin uudelleenajot jatkavat samalla mallilla;
+-- yksittäisten tulosrivien todellinen malli on yhä niiden omassa Malli-sarakkeessa.
+-- Nimi = muodosta_nimi(malli, 'low') (tietokanta/malliasetelmat.py).
 -- Idempotentti: ei koske tutkimuksiin, joilla on jo asetelma.
-INSERT INTO TutkimusMalli (TID, Malli, Nimi, Jarjestys)
-SELECT r.TID, r.Malli, r.Malli, 0
-FROM (
-    SELECT TID, Malli,
-           ROW_NUMBER() OVER (PARTITION BY TID ORDER BY SUM(n) DESC, Malli) AS rn
-    FROM (
-        SELECT TID, Malli, COUNT(*) AS n FROM Kurssiluokitus
-        WHERE Malli IS NOT NULL AND Malli <> '' GROUP BY TID, Malli
-        UNION ALL
-        SELECT TID, Malli, COUNT(*) AS n FROM Vastaukset
-        WHERE Malli IS NOT NULL AND Malli <> '' GROUP BY TID, Malli
-    ) u
-    GROUP BY TID, Malli
-) r
-WHERE r.rn = 1
-  AND NOT EXISTS (SELECT 1 FROM TutkimusMalli tm WHERE tm.TID = r.TID);
+INSERT INTO TutkimusMalli (TID, Malli, Ajatteluponnistus, Nimi, Jarjestys)
+SELECT t.TID, 'google/gemini-3.1-flash-lite', 'low', 'google/gemini-3.1-flash-lite · low', 0
+FROM Tutkimus t
+WHERE NOT EXISTS (SELECT 1 FROM TutkimusMalli tm WHERE tm.TID = t.TID);
