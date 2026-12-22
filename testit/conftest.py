@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 _YHTEYDEN_AVAAJAT = ("_yhteiset", "kurssit", "tutkimukset", "luokitukset", "vastaukset", "listayhdistys",
-                     "raportti", "testimallit")
+                     "raportti", "testimallit", "malliasetelmat")
 
 
 @pytest.fixture
@@ -21,3 +21,13 @@ def mock_yhteys():
         for moduuli in _YHTEYDEN_AVAAJAT:
             pino.enter_context(patch(f"tietokanta.{moduuli}.yhteys", return_value=yht))
         yield yht, kursori
+
+
+@pytest.fixture
+def oletusasetelma():
+    """Tutkimuksen ensisijainen malliasetelma ilman kantaa (LLM-vaiheiden testit)."""
+    asetelmat = [{"Malli": "m"}]
+    # julkisivu (mallit.hae_asetelmat) on oma nimisidontansa → patchataan molemmat
+    with patch("tietokanta.malliasetelmat.hae_asetelmat", return_value=asetelmat) as hae, \
+         patch("tietokanta.mallit.hae_asetelmat", return_value=asetelmat):
+        yield hae

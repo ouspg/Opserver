@@ -69,13 +69,14 @@ class TestTutkimus:
         assert mallit.monista_tutkimus(1, "Kopio", "kopio") == 9
         assert tutkimukset.yhteys.call_count == 1   # yksi yhteys = yksi transaktio
         sqlt = [c.args for c in kursori.execute.call_args_list]
-        assert len(sqlt) == 3
+        assert len(sqlt) == 4
         tutkimus_sql, tutkimus_p = sqlt[0]
         assert "INSERT INTO Tutkimus" in tutkimus_sql and "FROM Tutkimus WHERE TID" in tutkimus_sql
         assert tutkimus_p == ("Kopio", "kopio", 1)
         assert "INSERT INTO TutkimusKorkeakoulu" in sqlt[1][0] and sqlt[1][1] == (9, 1)
         assert "INSERT INTO Kysymykset" in sqlt[2][0] and "ORDER BY KysID" in sqlt[2][0]
         assert sqlt[2][1] == (9, 1)
+        assert "INSERT INTO TutkimusMalli" in sqlt[3][0] and sqlt[3][1] == (9, 1)
 
     def test_monista_tutkimus_tuntematon_lahde(self, mock_yhteys):
         yht, kursori = mock_yhteys
