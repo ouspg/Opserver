@@ -5,24 +5,13 @@ import json
 
 import pytest
 
-from testit.selain.conftest import _db_asetukset
-
 TID = 2
 
 
 @pytest.fixture
-def db(kanta, monkeypatch):
-    """tietokanta.yhteys ajon kantaan + oma tutkimus (TID 2), joka siivotaan lopuksi."""
-    import mysql.connector
-    from tietokanta import yhteys
-    asetukset = _db_asetukset()
-    for avain, arvo in (("DB_HOST", asetukset["host"]), ("DB_PORT", str(asetukset["port"])),
-                        ("DB_USER", asetukset["user"]), ("DB_PASSWORD", asetukset["password"]),
-                        ("DB_NAME", kanta)):
-        monkeypatch.setenv(avain, arvo)
-    monkeypatch.setattr(yhteys, "_pooli", None)
-    yht = mysql.connector.connect(**asetukset, database=kanta, autocommit=True)
-    k = yht.cursor()
+def db(kantakursori):
+    """Oma tutkimus (TID 2) ajon kannassa; siivotaan lopuksi."""
+    k = kantakursori
     k.execute("INSERT INTO Tutkimus (TID, LuokittelunNimi, Slug, Luokittelukehote, Arviointikehote) "
               "VALUES (%s, 'Listatesti', 'listatesti', '', '')", (TID,))
     k.execute("INSERT INTO Kysymykset (TID, Kysymys, Luokittelu) VALUES (%s, 'Menetelmät?', 'lista')", (TID,))
@@ -51,7 +40,6 @@ def db(kanta, monkeypatch):
         yield {"kysid": kysid, "listat": listat, "kysy": kysy}
     finally:
         k.execute("DELETE FROM Tutkimus WHERE TID = %s", (TID,))
-        yht.close()
 
 
 def test_arvomaarat_erottavat_kirjainkoon(db):

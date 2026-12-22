@@ -95,7 +95,7 @@ class TestTilastotYliopistoittain:
     """Per-yliopisto-suppilo: meta-hylätyt erotetaan LLM:lle menneistä samalla
     jaetulla SQL-aggregaatilla kuin hae_tutkimuksen_tilanne (DRY)."""
     SARAKKEET = ("KKID", "KouluNimi", "KurssiYhteensa", "Mukana", "OdottaaLLM",
-                 "MetaHylatty", "LLMHylatty", "Luokiteltu", "MetaHylkaama", "MukanaTarkistettu")
+                 "MetaHylatty", "LLMHylatty", "Luokiteltu", "MetaHylkaama", "Kiistanalainen", "MukanaTarkistettu")
 
     def _aja(self, kursori, paarivi, hitl=(), hitl_ryhmat=()):
         from unittest.mock import patch
@@ -109,7 +109,7 @@ class TestTilastotYliopistoittain:
         yht, kursori = mock_yhteys
         # 100 kurssia: 5 odottaa metaa, 45 meta-hylkäämää (5 niistä ihminen lisäsi),
         # 50 LLM:lle: 5 odottaa, 28 LLM-hylättyä, 17 LLM-mukana (+5 meta-lisättyä = 22).
-        r = self._aja(kursori, (1, "OY", 100, 22, 5, 40, 28, 95, 45, 10))[0]
+        r = self._aja(kursori, (1, "OY", 100, 22, 5, 40, 28, 95, 45, 0, 10))[0]
         assert r["OdottaaMeta"] == 5
         assert r["MetaHylkaama"] == 45
         assert r["LLMlle"] == 50
@@ -122,7 +122,7 @@ class TestTilastotYliopistoittain:
     def test_kayttaa_jaettua_suppiloaggregaattia(self, mock_yhteys):
         from tietokanta._yhteiset import luokitus_suppilo_sql
         yht, kursori = mock_yhteys
-        self._aja(kursori, (1, "OY", 0, 0, 0, 0, 0, 0, 0, 0))
+        self._aja(kursori, (1, "OY", 0, 0, 0, 0, 0, 0, 0, 0, 0))
         sql, params = kursori.execute.call_args_list[0][0]
         assert luokitus_suppilo_sql() in sql
         assert "kl.KID = k.KID AND kl.TID = %s" in sql   # muiden tutkimusten luokitukset eivät mukana
@@ -137,7 +137,7 @@ class TestTilastotYliopistoittain:
         yht, kursori = mock_yhteys
         ryhmat = [(1, 1, 0, "riittamaton_opas", 1, 0, 4), (1, 1, 1, None, 1, 0, 2),
                   (1, 0, 0, "llm_virhe", 1, 0, 3), (1, 1, 0, "llm_virhe", 0, 0, 5), (2, 0, 0, None, 1, 0, 9)]
-        r = self._aja(kursori, (1, "OY", 100, 22, 5, 40, 28, 95, 45, 10), hitl=[(1, 20)], hitl_ryhmat=ryhmat)[0]
+        r = self._aja(kursori, (1, "OY", 100, 22, 5, 40, 28, 95, 45, 0, 10), hitl=[(1, 20)], hitl_ryhmat=ryhmat)[0]
         assert (r["LisattyLLM"], r["LisattyMeta"], r["PoistettuLLM"], r["PoistettuMeta"]) == (4, 2, 3, 0)
         assert (r["LisattyOpas"], r["LisattyLlmVirhe"], r["LisattyTuntematon"]) == (4, 0, 2)
         assert (r["PoistettuOpas"], r["PoistettuLlmVirhe"], r["PoistettuTuntematon"]) == (0, 3, 0)
@@ -150,7 +150,7 @@ class TestTilastotYliopistoittain:
         ei LLMKasitelty:ssä eikä LLM:n kumoamissa (#114)."""
         yht, kursori = mock_yhteys
         ryhmat = [(1, 1, 0, None, 1, 1, 2), (1, 0, 0, None, 1, 1, 1), (1, 0, 0, None, 1, 0, 3)]
-        r = self._aja(kursori, (1, "OY", 100, 22, 5, 40, 28, 95, 45, 10), hitl_ryhmat=ryhmat)[0]
+        r = self._aja(kursori, (1, "OY", 100, 22, 5, 40, 28, 95, 45, 0, 10), hitl_ryhmat=ryhmat)[0]
         assert r["Suoraan"] == 3 and r["SuoraanMukana"] == 2
         assert r["LLMKasitelty"] == 42       # 50 LLM:lle − 5 odottaa − 3 ihmisen suoraan päättämää
         assert (r["LisattyLLM"], r["PoistettuLLM"]) == (0, 3)
@@ -160,7 +160,7 @@ class TestTilastotYliopistoittain:
         """Alkuperäinen päätös: meta-hylkäys = 0, muuten ensimmäisen korjauksen vastakohta."""
         from tietokanta._yhteiset import meta_hylkays_sql
         yht, kursori = mock_yhteys
-        self._aja(kursori, (1, "OY", 0, 0, 0, 0, 0, 0, 0, 0))
+        self._aja(kursori, (1, "OY", 0, 0, 0, 0, 0, 0, 0, 0, 0))
         sql, params = kursori.execute.call_args_list[-1][0]
         assert "MIN(HID)" in sql and "MAX(HID)" in sql
         assert meta_hylkays_sql() in sql

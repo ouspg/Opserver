@@ -72,8 +72,13 @@ class TestSuppilo:
         assert mittarit.suppilo(TILASTOT) == {
             "kursseja": 180, "odottaa_meta": 10, "meta_hylkaama": 95, "llm_lle": 75,
             "odottaa_llm": 5, "llm_kasitelty": 70, "llm_hylatty": 50, "mukana": 20,
-            "hylatty": 145,
+            "hylatty": 145, "kiistanalaisia": 0,
         }
+
+    def test_kiistat_naytetaan_vain_kun_niita_on(self):
+        assert "eri mieltä" not in mittarit.keskeiset_luvut_teksti(TILASTOT)
+        kiistalla = [{**TILASTOT[0], "Kiistanalainen": 4}, *TILASTOT[1:]]
+        assert "eri mieltä, odottaa ihmisen päätöstä: 4\n" in mittarit.keskeiset_luvut_teksti(kiistalla)
 
     def test_taulukko_erottelee_meta_ja_llm(self):
         tulos = mittarit.tilasto_taulukko(TILASTOT)

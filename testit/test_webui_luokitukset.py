@@ -16,6 +16,17 @@ def test_api_luokitukset_valittaa_jarjestyksen():
     assert mock.call_args.kwargs["suunta"] == "laskeva"
 
 
+def test_ai_mukana_tulee_mallien_paatoksista():
+    from webui.reitit_luokitukset import _ai_mukana
+    lisatty = [{"UusiTila": True}]
+    assert _ai_mukana({"LlmLkm": 3, "LlmMukanaLkm": 3, "Mukana": 0}, [{"UusiTila": False}]) is True
+    assert _ai_mukana({"LlmLkm": 3, "LlmMukanaLkm": 0, "Mukana": 1}, lisatty) is False
+    assert _ai_mukana({"LlmLkm": 3, "LlmMukanaLkm": 1, "Mukana": 1}, lisatty) is None   # kiista
+    # Ei LLM-päätöstä (meta-suodatus): ensimmäisen korjauksen vastakohta, muuten nykytila
+    assert _ai_mukana({"LlmLkm": None, "LlmMukanaLkm": None, "Mukana": 1}, lisatty) is False
+    assert _ai_mukana({"Mukana": None}, []) is None
+
+
 def test_api_hitl_korjaus_tallentaa():
     with patch("tietokanta.mallit.hae_tutkimus_slugilla", return_value=TUTKIMUS), \
          patch("tietokanta.mallit.tallenna_hitl_korjaus") as mock_tallenna:

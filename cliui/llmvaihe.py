@@ -140,7 +140,11 @@ def siirra_testiajo(stdscr, tutkimus: dict, vaihe: Vaihe) -> None:
     )
     if varmistus != 0:
         return
-    siirretty = vaihe.siirra(ajo["Ajo"])
+    try:
+        siirretty = vaihe.siirra(ajo["Ajo"])
+    except ValueError as e:  # testiajon malli ei ole enää tutkimuksessa
+        nayta_viesti(stdscr, f"Ei siirretty: {e}")
+        return
     nayta_viesti(stdscr, f"Siirretty {siirretty} {vaihe.yksikko} varsinaiseen aineistoon (ajo {ajo['Ajo']}).")
 
 

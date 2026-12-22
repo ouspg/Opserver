@@ -55,6 +55,13 @@ def _uusi_asetelma(stdscr, olemassa: list[dict]) -> dict | None:
     return uusi
 
 
+def _vahvista_poisto(stdscr, asetelma: dict) -> bool:
+    """Tallennetun asetelman tulokset poistuvat sen mukana → vahvistus."""
+    return not asetelma.get("TMID") or valitse_listasta(
+        stdscr, f"Poistetaanko {nimi(asetelma)}?",
+        ["Poista asetelma ja kaikki sen LLM-luokitukset (kun lomake tallennetaan)", "Peruuta"]) == 0
+
+
 def muokkaa(stdscr, asetelmat: list[dict], _kaikki=None) -> list[dict] | None:
     """Lomakkeen muokkain: palauttaa uuden listan (Valmis) tai None (Esc = ei muutosta)."""
     lista = list(asetelmat or [])
@@ -76,5 +83,5 @@ def muokkaa(stdscr, asetelmat: list[dict], _kaikki=None) -> list[dict] | None:
                                     ["Tee ensisijaiseksi", "Poista", "Takaisin"])
         if toiminto == 0:
             lista.insert(0, lista.pop(valinta))
-        elif toiminto == 1:
+        elif toiminto == 1 and _vahvista_poisto(stdscr, lista[valinta]):
             lista.pop(valinta)

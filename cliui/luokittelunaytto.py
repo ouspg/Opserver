@@ -50,7 +50,7 @@ def _aja_meta(stdscr, tutkimus: dict) -> None:
         f"Meta-suodatus — {tutkimus['LuokittelunNimi']}",
         [
             "Uudet — vain vielä luokittelemattomat kurssit",
-            "Kaikki — luokittele kaikki uudelleen (korvaa myös LLM-päätökset)",
+            "Kaikki — luokittele kaikki uudelleen (poistaa myös kaikkien mallien LLM-päätökset)",
             "Hylätyt — luokittele meta-hylätyt uudelleen (esim. lisätty oppiaine)",
             "Hyväksytyt — luokittele meta-läpäisseet uudelleen (esim. poistettu oppiaine)",
         ],
@@ -95,19 +95,23 @@ def _aja_llm(stdscr, tutkimus: dict) -> None:
         return
     piirra_otsikko(stdscr, f"LLM-luokittelu — {tutkimus['LuokittelunNimi']}")
 
-    uudet, vanhentuneet = mallit.laske_luokittelutyo(tid, tiiv)  # ei vielä luokiteltu / kehote muuttunut
+    try:
+        uudet, vanhentuneet = llmluokittelu.laske_tyo(tutkimus, tiiv)
+    except EnvironmentError as e:  # ei malliasetelmia
+        nayta_viesti(stdscr, str(e))
+        return
 
     if uudet + vanhentuneet == 0:
         nayta_viesti(stdscr, "Kaikki kurssit on jo luokiteltu nykyisellä kehotteella.")
         return
 
-    # Varoita kustannusvaikutuksesta, jos kehotteen muutos pakottaa uudelleenajon
+    # Varoita kustannusvaikutuksesta, jos kehotteen tai mallien muutos pakottaa uudelleenajon
     if vanhentuneet > 0:
         valinta = valitse_listasta(
             stdscr,
-            "LLM-luokittelu — kehote on muuttunut",
+            "LLM-luokittelu — kehote tai mallit ovat muuttuneet",
             [
-                f"Aja LLM: {uudet} uutta + {vanhentuneet} uudelleen (kehote muuttui) — LLM-kuluja",
+                f"Aja LLM: {uudet} uutta + {vanhentuneet} uudelleen (kehote tai mallit muuttuivat) — LLM-kuluja",
                 "Peruuta",
             ],
         )
@@ -129,6 +133,13 @@ def _aja_llm(stdscr, tutkimus: dict) -> None:
 
     keskeytetty = [False]
     ctrl_s_kaytossa = [False]
+    asetelmarivi = [""]  # vertailussa: mikä malliasetelma on ajossa
+    vertailu = [False]
+
+    def asetelma_vaihtui(asetelma, nro, lkm):
+        if lkm > 1:
+            vertailu[0] = True
+            asetelmarivi[0] = f"  Malli {nro}/{lkm}: {asetelma['Nimi']}"
 
     def rivi(nro: int, teksti: str) -> None:
         stdscr.addstr(nro, 0, teksti)
@@ -149,7 +160,7 @@ def _aja_llm(stdscr, tutkimus: dict) -> None:
         selite = f"  ({', '.join(syyt)})" if syyt else ""
 
         rivi(3, f"  Erä {erä}/{erat} — {n}/{yht} kurssia käsitelty")
-        rivi(4, "")
+        rivi(4, asetelmarivi[0])
         for i, (nimi, luku, lisa) in enumerate((
             ("Mukaan:", mukana, osuus),
             ("Hylätty:", hylätty, ""),
@@ -183,7 +194,7 @@ def _aja_llm(stdscr, tutkimus: dict) -> None:
     except Exception:
         fd = vanha_termios = None  # ctrl-s pois päältä; getch ei kysele
     try:
-        mukana, hylätty, luokittelematta = llmluokittelu.aja(tutkimus, edistyminen)
+        mukana, hylätty, luokittelematta = llmluokittelu.aja(tutkimus, edistyminen, asetelma_vaihtui)
     except EnvironmentError as e:
         nayta_viesti(stdscr, f"Virhe: {e}")
         return
@@ -208,7 +219,12 @@ def _aja_llm(stdscr, tutkimus: dict) -> None:
     stdscr.addstr(4, 0, f"Hylätty:       {hylätty}")
     if luokittelematta:
         stdscr.addstr(5, 0, f"Luokittelematta jäi: {luokittelematta} (LLM ei antanut päätöstä — pienennä LUOKITTELU_ERAKOKO)")
-    nayta_viesti(stdscr, "", 7)
+    if vertailu[0]:
+        kiistat = mallit.laske_kiistanalaiset(tid)
+        stdscr.addstr(6, 0, "Luvut ovat kaikkien mallien päätösten summia.")
+        stdscr.addstr(7, 0, f"Kiistanalaisia kursseja: {kiistat}"
+                            + (" — ratkaise WebUI:ssa ennen arviointia" if kiistat else ""))
+    nayta_viesti(stdscr, "", 9 if vertailu[0] else 7)
 
 
 def _testiera_raportti(tulos: dict, erakoko: int) -> list[str]:
@@ -265,7 +281,8 @@ def _nayta_tilanne(stdscr, tutkimus: dict) -> None:
     rivi(3, "Kursseja (metaluokitus)", meta_lapi,
          f"   ({t['hyl_meta']} hylätty, {t['odottaa_meta']} odottaa luokitusta)")
     rivi(4, "Kursseja (LLM-luokitus)", t["hyvaksytty"],
-         f"   ({t['hyl_llm']} hylätty, {t['odottaa_llm']} odottaa luokitusta)")
+         f"   ({t['hyl_llm']} hylätty, {t['odottaa_llm']} odottaa luokitusta"
+         + (f", {t['kiistanalaisia']} kiistanalaista odottaa ihmistä)" if t["kiistanalaisia"] else ")"))
     # Vaihe 3 (arviointi) hyväksytyille — tyhjä rivi erottaa suppilosta.
     rivi(6, "Hyväksytty tutkimukseen", t["hyvaksytty"])
     rivi(7, "LLM-arvioitu", f"{arvioitu} / {t['hyvaksytty']}")

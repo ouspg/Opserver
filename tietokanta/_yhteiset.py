@@ -98,7 +98,7 @@ def _kattaa_turvallinen(ops_kausi: str | None, lukuvuosi: str) -> bool:
 
 # --- Vastaukset ---
 
-# Uusi LLM-tulos korvaa vanhan ja nollaa sen hyväksynnän; jaettu testiajon siirron kanssa.
+# Uusi tulos korvaa vanhan ja nollaa sen hyväksynnän; VASTAUS_ jaettu testiajon siirron kanssa.
 VASTAUS_PAIVITYS = """ON DUPLICATE KEY UPDATE
     Vastaus = VALUES(Vastaus), Malli = VALUES(Malli),
     Pisteet = VALUES(Pisteet), Luokka = VALUES(Luokka),
@@ -107,7 +107,7 @@ VASTAUS_PAIVITYS = """ON DUPLICATE KEY UPDATE
 LUOKITUS_PAIVITYS = """ON DUPLICATE KEY UPDATE Mukana = VALUES(Mukana),
     Luokitteluperuste = VALUES(Luokitteluperuste), Malli = VALUES(Malli),
     Kehotetiiviste = VALUES(Kehotetiiviste),
-    KayttajaNimi = NULL, Sahkoposti = NULL"""
+    KayttajaNimi = NULL, Sahkoposti = NULL, LlmMukanaLkm = NULL, LlmLkm = NULL"""
 
 
 # Tila-välilehden ehto Kurssiluokitus.Mukana-arvosta.
@@ -162,6 +162,13 @@ def meta_hylkays_sql(kl: str = "kl") -> str:
     return f"COALESCE(LEFT({p}, 5) = 'meta:' AND {p} <> '{META_ODOTTAA}', 0)"
 
 
+def kiistanalainen_sql(kl: str = "kl") -> str:
+    """SQL-lauseke: 1 jos malliasetelmat ovat eri mieltä eikä ihminen ole ratkaissut, muuten 0.
+    Ihmisen päätös asettaa Mukana-arvon, joten HitlKorjaus-tauluun ei tarvitse liittyä."""
+    return (f"COALESCE({kl}.Mukana IS NULL AND {kl}.LlmMukanaLkm > 0 "
+            f"AND {kl}.LlmMukanaLkm < {kl}.LlmLkm, 0)")
+
+
 def luokitus_suppilo_sql(kl: str = "kl") -> str:
     """Kurssiluokitus-rivien suppiloaggregaatit (jaettu: hae_tutkimuksen_tilanne ja
     raportin per-yliopisto-tilastot). Meta- ja LLM-päätös erotetaan
@@ -174,16 +181,19 @@ def luokitus_suppilo_sql(kl: str = "kl") -> str:
       LLMHylatty   nyt hylätty, päätös ei meta-suodatuksen (LLM tai ihminen)
       Luokiteltu   luokitusrivejä (meta-suodatus ajettu)
       MetaHylkaama meta-suodatuksen alkuperäiset hylkäykset (myös ihmisen myöhemmin lisäämät)
+      Kiistanalainen malliasetelmat eri mieltä, odottaa ihmistä (ei sisälly OdottaaLLM:ään)
 
     Ei %-merkkejä (LEFT(...) LIKE:n sijaan), joten sopii parametrillisiin ja
     parametrittomiin kyselyihin."""
     meta = meta_hylkays_sql(kl)
+    kiista = kiistanalainen_sql(kl)
     return (f"COALESCE(SUM({kl}.Mukana = 1), 0) AS Mukana, "
-            f"COALESCE(SUM({kl}.KID IS NOT NULL AND {kl}.Mukana IS NULL), 0) AS OdottaaLLM, "
+            f"COALESCE(SUM({kl}.KID IS NOT NULL AND {kl}.Mukana IS NULL AND NOT {kiista}), 0) AS OdottaaLLM, "
             f"COALESCE(SUM({kl}.Mukana = 0 AND {meta}), 0) AS MetaHylatty, "
             f"COALESCE(SUM({kl}.Mukana = 0 AND NOT {meta}), 0) AS LLMHylatty, "
             f"COUNT({kl}.KID) AS Luokiteltu, "
-            f"COALESCE(SUM({kl}.KID IS NOT NULL AND {meta}), 0) AS MetaHylkaama")
+            f"COALESCE(SUM({kl}.KID IS NOT NULL AND {meta}), 0) AS MetaHylkaama, "
+            f"COALESCE(SUM({kiista}), 0) AS Kiistanalainen")
 
 
 def _rajaus(kursori, tid: int) -> tuple[str | None, list[int]]:

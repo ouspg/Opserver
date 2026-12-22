@@ -22,7 +22,7 @@ def suppilo(tilastot: list[dict]) -> dict:
         "meta_hylkaama": summa("MetaHylkaama"), "llm_lle": summa("LLMlle"),
         "odottaa_llm": summa("OdottaaLLM"), "llm_kasitelty": summa("LLMKasitelty"),
         "llm_hylatty": summa("LLMHylatty"), "mukana": summa("Mukana"),
-        "hylatty": summa("Hylatty"),
+        "hylatty": summa("Hylatty"), "kiistanalaisia": summa("Kiistanalainen"),
     }
 
 
@@ -30,13 +30,15 @@ def keskeiset_luvut_teksti(tilastot: list[dict]) -> str:
     """Suppilo + LLM:n alkuperäinen valinta kehotteeseen. Sama lohko kaikissa osioissa,
     jotta jokainen luku on nimetty yksiselitteisesti ja samoin."""
     s, m = suppilo(tilastot), hitl_mittarit(tilastot)
+    kiistat = (f"  - LLM-mallit eri mieltä, odottaa ihmisen päätöstä: {s['kiistanalaisia']}\n"
+               if s["kiistanalaisia"] else "")
     return (
         f"- Kursseja tutkimuksen rajauksessa (lukuvuosi + valitut korkeakoulut): {s['kursseja']}\n"
         f"- Odottaa vielä meta-suodatusta: {s['odottaa_meta']}\n"
         f"- {NIMI_META}: {s['meta_hylkaama']}\n"
         f"- {NIMI_LLM_LLE}: {s['llm_lle']}\n"
         f"  - joista odottaa vielä LLM-seulontaa: {s['odottaa_llm']}\n"
-        f"  - LLM:n luokittelemia: {s['llm_kasitelty']}\n"
+        f"  - LLM:n luokittelemia: {s['llm_kasitelty']}\n{kiistat}"
         f"- {NIMI_ALKUPERAINEN}: {m['llm_alkuperainen']} (ennen ihmisen korjauksia)\n"
         f"- {NIMI_MUKANA}: {s['mukana']}"
     )
@@ -50,13 +52,13 @@ def tilasto_taulukko(rivit: list[dict]) -> str:
     otsikko = f"{'Yliopisto':<40}" + "".join(f" {nimi:>10}" for nimi, _ in sarakkeet)
     rivit_txt = [otsikko, "-" * len(otsikko)]
     for r in rivit:
-        erikois = {None: r.get("OdottaaMeta", 0) + r.get("OdottaaLLM", 0),
+        erikois = {None: r.get("OdottaaMeta", 0) + r.get("OdottaaLLM", 0) + r.get("Kiistanalainen", 0),
                    "%": f"{_osuus(r.get('Mukana', 0), r.get('LLMlle', 0)):.1f}"}
         arvot = [erikois[avain] if avain in erikois else r.get(avain, 0) for _, avain in sarakkeet]
         rivit_txt.append(f"{r['KouluNimi']:<40}" + "".join(f" {a:>10}" for a in arvot))
     rivit_txt.append("Meta-hylk. = meta-suodatuksen hylkäämät; LLM:lle = meta-suodatuksen läpäisseet; "
                      "LLM-hyl. = nyt hylätyt, joiden päätös ei ole meta-suodatuksen; Odottaa = meta- tai "
-                     "LLM-vaihe kesken; Mukana-% = mukana / LLM:lle (vertaa yliopistoja vain tällä); "
+                     "LLM-vaihe tai mallien erimielisyyden ratkaisu kesken; Mukana-% = mukana / LLM:lle (vertaa yliopistoja vain tällä); "
                      "HITL = korjaustapahtumia.")
     rivit_txt.append("* lopullinen mukana-lista HITL:n jälkeen")
     return "\n".join(rivit_txt)

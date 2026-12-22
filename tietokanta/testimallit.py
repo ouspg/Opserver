@@ -6,8 +6,10 @@ koskematta. Ks. migraatio_015.sql.
 """
 from tietokanta.yhteys import yhteys
 from tietokanta._yhteiset import (
-    _hae_kaikki, _hae_sarake, _suorita, _json, LUOKITUS_PAIVITYS, VASTAUS_PAIVITYS,
+    _hae_kaikki, _hae_sarake, _suorita, _json, VASTAUS_PAIVITYS,
 )
+from tietokanta.llmluokitukset import tallenna_llm_luokitukset
+from tietokanta.malliasetelmat import hae_asetelmat
 
 
 # --- Luokittelun testierät ---
@@ -28,13 +30,16 @@ def aseta_testiluokitus(ajo: str, erakoko: int, tid: int, kid: int, mukana: bool
 
 def hae_siirrettavat_ajot_luokittelu(tid: int, tiiviste: str) -> list[str]:
     """Testiajot (nykyisellä kehotetiivisteellä), joiden kursseja ei vielä ole
-    siirretty varsinaiseen tauluun samalla tiivisteellä → siirto säästäisi tokeneita."""
+    siirretty varsinaiseen aineistoon samalla tiivisteellä → siirto säästäisi tokeneita.
+    Vain ajot, joiden malli on yhä tutkimuksen asetelmissa (muita ei voi siirtää)."""
     return _hae_sarake(
         """SELECT DISTINCT tt.Ajo
            FROM Kurssiluokitus_testi tt
-           LEFT JOIN Kurssiluokitus k
-             ON k.TID = tt.TID AND k.KID = tt.KID AND k.Kehotetiiviste = tt.Kehotetiiviste
-           WHERE tt.TID = %s AND tt.Kehotetiiviste = %s AND k.KLID IS NULL
+           WHERE tt.TID = %s AND tt.Kehotetiiviste = %s AND tt.Mukana IS NOT NULL
+             AND EXISTS (SELECT 1 FROM TutkimusMalli tm WHERE tm.TID = tt.TID AND tm.Malli = tt.Malli)
+             AND NOT EXISTS (SELECT 1 FROM LlmLuokitus l
+                             WHERE l.TID = tt.TID AND l.KID = tt.KID AND l.Malli = tt.Malli
+                               AND l.Kehotetiiviste = tt.Kehotetiiviste)
            ORDER BY tt.Ajo""",
         (tid, tiiviste),
     )
@@ -57,21 +62,27 @@ def poista_testiajo_luokittelu(ajo: str) -> int:
 
 
 def siirra_testiajo_luokittelu(ajo: str) -> int:
-    """Siirtää testiajon luokitukset varsinaiseen Kurssiluokitus-tauluun (upsert).
-    Säilyttää Kehotetiivisteen, joten siirretyt tunnistetaan ajantasaisiksi.
-    Palauttaa siirrettyjen kurssien määrän."""
-    with yhteys() as yht:
-        with yht.cursor() as kursori:
-            kursori.execute("SELECT COUNT(*) FROM Kurssiluokitus_testi WHERE Ajo = %s", (ajo,))
-            maara = kursori.fetchone()[0]
-            kursori.execute(
-                """INSERT INTO Kurssiluokitus (TID, KID, Mukana, Luokitteluperuste, Malli, Kehotetiiviste)
-                   SELECT TID, KID, Mukana, Luokitteluperuste, Malli, Kehotetiiviste
-                   FROM Kurssiluokitus_testi WHERE Ajo = %s
-                   """ + LUOKITUS_PAIVITYS,
-                (ajo,),
-            )
-            return maara
+    """Siirtää testiajon luokitukset varsinaiseen aineistoon sen asetelman päätöksinä,
+    jolla on testiajon malli. Säilyttää Kehotetiivisteen, joten siirretyt tunnistetaan
+    ajantasaisiksi. Palauttaa siirrettyjen kurssien määrän.
+
+    ponytail: testitaulu ei tiedä ponnistusta/lämpötilaa; saman mallin asetelmista
+    valitaan ensimmäinen (testierä ajetaan aina ensisijaisella). TMID testitauluun, jos ei riitä."""
+    rivit = _hae_kaikki(
+        """SELECT TID, KID, Mukana, Luokitteluperuste, Malli, Kehotetiiviste
+           FROM Kurssiluokitus_testi WHERE Ajo = %s AND Mukana IS NOT NULL""",
+        (ajo,),
+    )
+    if not rivit:
+        return 0
+    tid, malli = rivit[0]["TID"], rivit[0]["Malli"]
+    asetelma = next((a for a in hae_asetelmat(tid) if a["Malli"] == malli), None)
+    if asetelma is None:
+        raise ValueError(f"Testiajon malli {malli or '?'} ei ole enää tutkimuksen malliasetelmissa.")
+    tallenna_llm_luokitukset(tid, asetelma,
+                             [(r["KID"], r["Mukana"], r["Luokitteluperuste"]) for r in rivit],
+                             tiiviste=rivit[0]["Kehotetiiviste"])
+    return len(rivit)
 
 
 # --- Arvioinnin testierät ---

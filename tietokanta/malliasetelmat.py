@@ -2,6 +2,7 @@
 LLM-kutsujen kirjanpito (migraatio_027, mallivertailu.md vaihe 1)."""
 from tietokanta.yhteys import yhteys
 from tietokanta._yhteiset import _hae_kaikki, _suorita
+from tietokanta.llmluokitukset import koosta_luokitukset
 
 PONNISTUKSET = ("minimal", "low", "medium", "high")
 
@@ -33,21 +34,26 @@ def hae_asetelmat(tid: int) -> list[dict]:
     return [_normalisoi(r) for r in rivit]
 
 
-def vaadi_ensisijainen_asetelma(tid: int) -> dict:
-    """Ensisijainen asetelma; virhe jos tutkimukselle ei ole valittu mallia."""
+def vaadi_asetelmat(tid: int) -> list[dict]:
+    """Asetelmat, ensisijainen ensin; virhe jos tutkimukselle ei ole valittu mallia."""
     asetelmat = hae_asetelmat(tid)
     if not asetelmat:
         raise EnvironmentError(
             "Tutkimukselle ei ole valittu LLM-mallia — lisää malli tutkimuksen "
             "asetuksissa (Tutkimusten hallinta → Muokkaa tutkimusta → Mallit).")
-    return asetelmat[0]
+    return asetelmat
+
+
+def vaadi_ensisijainen_asetelma(tid: int) -> dict:
+    return vaadi_asetelmat(tid)[0]
 
 
 def aseta_asetelmat(tid: int, asetelmat: list[dict]) -> None:
     """Synkronoi tutkimuksen asetelmat listaan (järjestys = listan järjestys).
 
     TMID:llinen rivi säilyy (vain järjestys päivittyy — asetukset ovat lukittuja,
-    muutos = uusi asetelma); TMID:tön lisätään; listasta puuttuvat poistetaan.
+    muutos = uusi asetelma); TMID:tön lisätään; listasta puuttuvat poistetaan
+    tuloksineen (CASCADE), ja luokitukset koostetaan jäljelle jääneistä.
     Yksi yhteys = yksi transaktio.
     """
     with yhteys() as yht:
@@ -60,6 +66,8 @@ def aseta_asetelmat(tid: int, asetelmat: list[dict]) -> None:
                 )
             else:
                 kursori.execute("DELETE FROM TutkimusMalli WHERE TID = %s", (tid,))
+            if kursori.rowcount:
+                koosta_luokitukset(kursori, tid)
             for jarjestys, a in enumerate(asetelmat):
                 if a.get("TMID"):
                     kursori.execute(

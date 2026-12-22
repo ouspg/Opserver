@@ -79,6 +79,22 @@ def kanta():
         yht.close()
 
 
+@pytest.fixture
+def kantakursori(kanta, monkeypatch):
+    """Ohjaa tietokanta.yhteys:n ajon kantaan (testit ilman selainta) ja antaa oman kursorin."""
+    import mysql.connector
+    from tietokanta import yhteys
+    asetukset = _db_asetukset()
+    for avain, arvo in (("DB_HOST", asetukset["host"]), ("DB_PORT", str(asetukset["port"])),
+                        ("DB_USER", asetukset["user"]), ("DB_PASSWORD", asetukset["password"]),
+                        ("DB_NAME", kanta)):
+        monkeypatch.setenv(avain, arvo)
+    monkeypatch.setattr(yhteys, "_pooli", None)
+    yht = mysql.connector.connect(**asetukset, database=kanta, autocommit=True)
+    yield yht.cursor()
+    yht.close()
+
+
 @pytest.fixture(scope="session")
 def pohja(request):
     """Käynnissä olevan WebUI:n osoite (ilman Basic Authia)."""

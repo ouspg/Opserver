@@ -43,8 +43,14 @@ def test_sama_asetelma_ei_tule_kahdesti():
 
 def test_ensisijaiseksi_ja_poisto():
     alku = [{"TMID": 1, "Malli": "a"}, {"TMID": 2, "Malli": "b"}, {"TMID": 3, "Malli": "c"}]
-    # valitse c → Tee ensisijaiseksi; valitse (nyt 2.) a → Poista; Valmis (indeksi 3)
-    assert [a["TMID"] for a in _aja([2, 0, 1, 1, 3], alku)] == [3, 2]
+    # valitse c → Tee ensisijaiseksi; valitse (nyt 2.) a → Poista + vahvistus; Valmis (indeksi 3)
+    assert [a["TMID"] for a in _aja([2, 0, 1, 1, 0, 3], alku)] == [3, 2]
+
+
+def test_poiston_voi_perua_ja_tallentamaton_poistuu_kysymatta():
+    alku = [{"TMID": 1, "Malli": "a"}, {"Malli": "b"}]
+    assert _aja([0, 1, 1, 3], alku) == alku            # Poista → Peruuta → Valmis
+    assert _aja([1, 1, 2], alku) == alku[:1]           # ei tuloksia → ei vahvistusta
 
 
 def test_esc_ei_muuta():

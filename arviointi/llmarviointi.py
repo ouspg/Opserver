@@ -258,6 +258,14 @@ def rakenna_erat(tieto: dict, koko: int) -> list[tuple[list[dict], list[dict]]]:
     return erat
 
 
+def kiistaesto(tid: int) -> str | None:
+    """Miksi arviointia ei voi ajaa: malliasetelmien erimielisyydet odottavat ihmistä. None = voi ajaa."""
+    n = mallit.laske_kiistanalaiset(tid)
+    if not n:
+        return None
+    return f"{n} kiistanalaista valintaa odottaa HITL-päätöstä — ratkaise WebUI:ssa."
+
+
 def aja(tutkimus: dict, edistyminen_cb=None, max_erat: int | None = None,
         tieto: dict | None = None, keskeyta_cb=None) -> int:
     """Arvioi mukaan otetut kurssit LLM:llä. Palauttaa arvioitujen kurssien määrän.
@@ -272,7 +280,10 @@ def aja(tutkimus: dict, edistyminen_cb=None, max_erat: int | None = None,
     siististi (loput jäävät seuraavalle ajolle).
     edistyminen_cb(käsitelty, yhteensa, erä_nro, erien_maara, tilasto): tilasto on
     elävä dict {onnistuneet, max_tokens, virhe_502, tyhja, muoto}.
+    ValueError, jos kurssivalinnoissa on ratkaisemattomia kiistoja (kiistaesto).
     """
+    if esto := kiistaesto(tutkimus["TID"]):
+        raise ValueError(esto)
     if tieto is None:
         tieto = _selvita_tyo(tutkimus)
     tyo = tieto["tyo"]

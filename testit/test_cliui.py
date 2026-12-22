@@ -119,7 +119,7 @@ def test_nayta_tilanne_yhdenmukainen_suppilo():
         "vuosi_lapi": 33716, "vuosi_hyl": 8817,
         "oppilaitos_lapi": 33716, "oppilaitos_hyl": 0,
         "odottaa_meta": 1, "hyl_meta": 26016,
-        "odottaa_llm": 1210, "hyl_llm": 6337, "hyvaksytty": 152,
+        "odottaa_llm": 1210, "hyl_llm": 6337, "hyvaksytty": 152, "kiistanalaisia": 3,
     }
     scr = _FakeScr(korkeus=24, leveys=120, nappaimet=[ord("q")])
     with patch.object(ln.mallit, "hae_tutkimuksen_tilanne", return_value=tilanne), \
@@ -131,7 +131,7 @@ def test_nayta_tilanne_yhdenmukainen_suppilo():
     assert "Kursseja (metaluokitus)" in teksti and "7699" in teksti
     assert "(26016 hylätty, 1 odottaa luokitusta)" in teksti
     assert "Kursseja (LLM-luokitus)" in teksti
-    assert "(6337 hylätty, 1210 odottaa luokitusta)" in teksti
+    assert "(6337 hylätty, 1210 odottaa luokitusta, 3 kiistanalaista odottaa ihmistä)" in teksti
     # Vanhat erilliset odottaa/hylätty-rivit poistettu
     for vanha in ("Odottaa metaluokitusta", "Hylätty metaluokituksella",
                   "Odottaa LLM-luokitusta", "Hylätty LLM-luokituksella"):

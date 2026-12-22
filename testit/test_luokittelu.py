@@ -11,7 +11,7 @@ pytestmark = pytest.mark.usefixtures("oletusasetelma")
 
 @contextmanager
 def _aseta_riveittain(kohde, mallilla=True):
-    """Patchaa aseta_luokitukset ja purkaa erän rivikohtaisiksi kutsuiksi
+    """Patchaa aseta_luokitukset / tallenna_llm_luokitukset ja purkaa erän rivikohtaisiksi kutsuiksi
     rivi(tid, kid, mukana, perustelu[, malli, tiiviste=]), jotta testit voivat
     tarkastella yksittäisiä päätöksiä."""
     rivi = MagicMock()
@@ -21,7 +21,9 @@ def _aseta_riveittain(kohde, mallilla=True):
                 rivi(tid, kid, mukana, perustelu, malli, tiiviste=tiiviste)
             else:
                 rivi(tid, kid, mukana, perustelu)
-    with patch(kohde, side_effect=pura) as erat:
+    def pura_llm(tid, asetelma, rivit, tiiviste=None):
+        pura(tid, rivit, asetelma["Malli"], tiiviste)
+    with patch(kohde, side_effect=pura_llm if kohde.endswith("tallenna_llm_luokitukset") else pura) as erat:
         rivi.erat = erat
         yield rivi
 
@@ -114,6 +116,12 @@ class TestMetasuodatus:
         assert yht == 1  # vain KID=2 (meta-läpäissyt) käsitellään uudelleen
         assert mock_aseta.call_args_list[0].args[1] == 2
 
+    def test_kiistanalainen_ei_ole_metalapaissyt(self):
+        """Kiistanalaisella Mukana on NULL kuten LLM:ää odottavalla, mutta sen uudelleen-
+        suodatus poistaisi mallien päätökset."""
+        kiista = {"KID": 1, "Mukana": None, "Luokitteluperuste": "LLM: relevantti"}
+        assert not metasuodatus._kuuluu_kohteeseen(kiista, "hyvaksytyt")
+
     def test_aja_vaatii_lukuvuoden_ja_korkeakoulut(self):
         with pytest.raises(ValueError):
             self._aja({"TID": 1, "Lukuvuosi": None}, self.KURSSIT, [], korkeakoulut=(1,))
@@ -150,7 +158,7 @@ class TestLlmluokittelu:
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet",
                    side_effect=[kandidaatit, []]) as mock_hae, \
              patch("llm.kutsu.kysy", return_value=self.LLM_VASTAUS), \
-             _aseta_riveittain("luokittelu.llmluokittelu.mallit.aseta_luokitukset") as mock_aseta, \
+             _aseta_riveittain("luokittelu.llmluokittelu.mallit.tallenna_llm_luokitukset") as mock_aseta, \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             mukana, hylätty, luokittelematta = llmluokittelu.aja(tutkimus)
         assert mukana == 1
@@ -178,7 +186,7 @@ class TestLlmluokittelu:
                    side_effect=[kandidaatit, []]), \
              patch("luokittelu.llmluokittelu.erakoko", return_value=2), \
              patch("llm.kutsu.kysy", return_value=vastaus), \
-             patch("luokittelu.llmluokittelu.mallit.aseta_luokitukset"), \
+             patch("luokittelu.llmluokittelu.mallit.tallenna_llm_luokitukset"), \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             llmluokittelu.aja(tutkimus)
         # 5 kurssia / eräkoko 2 → 3 erää, jokainen hakee vain omat rivinsä
@@ -206,7 +214,7 @@ class TestLlmluokittelu:
                    side_effect=[kandidaatit, []]), \
              patch("luokittelu.llmluokittelu.erakoko", return_value=2), \
              patch("llm.kutsu.kysy", side_effect=kysy), \
-             patch("luokittelu.llmluokittelu.mallit.aseta_luokitukset"), \
+             patch("luokittelu.llmluokittelu.mallit.tallenna_llm_luokitukset"), \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             llmluokittelu.aja(tutkimus, cb)
         # ensimmäinen tapahtuma on näytön päivitys, ei LLM-kutsu
@@ -219,17 +227,19 @@ class TestLlmluokittelu:
             {"KID": 2, "KurssiNimi": "B", "OpsKuvaus": None},
         ]
         tutkimus = {"TID": 1, "Luokittelukehote": "   "}  # tyhjä/whitespace
+        kutsut = []
         with patch("luokittelu.llmluokittelu.mallit.hae_kurssit_idlla",
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", return_value=kandidaatit), \
              patch("llm.kutsu.kysy") as mock_kysy, \
              _aseta_riveittain("luokittelu.llmluokittelu.mallit.aseta_luokitukset") as mock_aseta, \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
-            mukana, hylätty, luokittelematta = llmluokittelu.aja(tutkimus)
+            mukana, hylätty, luokittelematta = llmluokittelu.aja(tutkimus, lambda *a: kutsut.append(a))
         assert (mukana, hylätty, luokittelematta) == (2, 0, 0)
         assert mock_kysy.call_count == 0                  # ei LLM-kutsuja
         assert mock_aseta.call_count == 2
         assert all(c.args[2] is True for c in mock_aseta.call_args_list)  # kaikki mukaan
+        assert len(kutsut[0]) == 8                       # sama rajapinta kuin LLM-ajossa (CLIUI)
 
     def test_aja_viallinen_era_ei_kaada_ajoa(self):
         """Katkennut/viallinen LLM-JSON ohitetaan: kurssi jää luokittelematta, ajo ei kaadu."""
@@ -242,7 +252,7 @@ class TestLlmluokittelu:
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", return_value=kandidaatit), \
              patch("llm.kutsu.kysy", return_value="ei kelvollista jsonia"), \
-             _aseta_riveittain("luokittelu.llmluokittelu.mallit.aseta_luokitukset") as mock_aseta, \
+             _aseta_riveittain("luokittelu.llmluokittelu.mallit.tallenna_llm_luokitukset") as mock_aseta, \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             mukana, hylätty, luokittelematta = llmluokittelu.aja(tutkimus)
         assert (mukana, hylätty) == (0, 0)
@@ -271,7 +281,7 @@ class TestLlmluokittelu:
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet",
                    side_effect=[kandidaatit, []]), \
              patch("llm.kutsu.kysy", return_value=self.LLM_VASTAUS), \
-             patch("luokittelu.llmluokittelu.mallit.aseta_luokitukset"), \
+             patch("luokittelu.llmluokittelu.mallit.tallenna_llm_luokitukset"), \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             llmluokittelu.aja(tutkimus, edistyminen_cb=lambda *a: kutsut.append(a))
         # (käsitelty, yhteensä, valmiit, erät, mukana, hylätty, epäonnistunut)
@@ -293,7 +303,7 @@ class TestLlmluokittelu:
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", return_value=kandidaatit), \
              patch("llm.kutsu.kysy", return_value="ei kelvollista jsonia"), \
-             patch("luokittelu.llmluokittelu.mallit.aseta_luokitukset"), \
+             patch("luokittelu.llmluokittelu.mallit.tallenna_llm_luokitukset"), \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             llmluokittelu.aja(tutkimus, edistyminen_cb=lambda *a: kutsut.append(a))
         viimeinen = kutsut[-1]
@@ -312,7 +322,7 @@ class TestLlmluokittelu:
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", return_value=kandidaatit), \
              patch("llm.kutsu.kysy", return_value="ei kelvollista jsonia"), \
-             patch("luokittelu.llmluokittelu.mallit.aseta_luokitukset"), \
+             patch("luokittelu.llmluokittelu.mallit.tallenna_llm_luokitukset"), \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             llmluokittelu.aja(tutkimus, edistyminen_cb=lambda *a: kutsut.append(a))
         tilasto = kutsut[-1][7]
@@ -336,7 +346,7 @@ class TestLlmluokittelu:
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", side_effect=[kandidaatit, []]), \
              patch("llm.kutsu.kysy", return_value=vain_id1), \
-             patch("luokittelu.llmluokittelu.mallit.aseta_luokitukset"), \
+             patch("luokittelu.llmluokittelu.mallit.tallenna_llm_luokitukset"), \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             llmluokittelu.aja(tutkimus, edistyminen_cb=lambda *a: kutsut.append(a))
         tilasto = kutsut[-1][7]
@@ -355,7 +365,7 @@ class TestLlmluokittelu:
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", side_effect=[kandidaatit, []]), \
              patch("llm.kutsu.kysy", return_value=vastaus), \
-             _aseta_riveittain("luokittelu.llmluokittelu.mallit.aseta_luokitukset") as mock_aseta, \
+             _aseta_riveittain("luokittelu.llmluokittelu.mallit.tallenna_llm_luokitukset") as mock_aseta, \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             mukana, _, _ = llmluokittelu.aja(tutkimus, edistyminen_cb=lambda *a: kutsut.append(a))
         assert mukana == 1
@@ -378,7 +388,7 @@ class TestLlmluokittelu:
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", return_value=kandidaatit), \
              patch("llm.kutsu.kysy", return_value=yksi), \
-             _aseta_riveittain("luokittelu.llmluokittelu.mallit.aseta_luokitukset") as mock_aseta, \
+             _aseta_riveittain("luokittelu.llmluokittelu.mallit.tallenna_llm_luokitukset") as mock_aseta, \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             # Callback pyytää heti keskeytystä (palauttaa True ensimmäisellä kutsulla)
             mukana, hylätty, _ = llmluokittelu.aja(tutkimus, edistyminen_cb=lambda *a: True)
@@ -412,7 +422,45 @@ class TestLlmluokittelu:
                    side_effect=lambda kidit: [k for k in kandidaatit if k["KID"] in kidit]), \
              patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", side_effect=[kandidaatit, []]), \
              patch("llm.kutsu.kysy", return_value=self.LLM_VASTAUS), \
-             patch("luokittelu.llmluokittelu.mallit.aseta_luokitukset"), \
+             patch("luokittelu.llmluokittelu.mallit.tallenna_llm_luokitukset"), \
              patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
             llmluokittelu.aja(tutkimus)
         assert nahdyt["max_workers"] == 7
+
+    def _aja_kahdella(self, **kw):
+        asetelmat = [{"TMID": 1, "Malli": "a", "Nimi": "a"}, {"TMID": 2, "Malli": "b", "Nimi": "b"}]
+        kandidaatit = [{"KID": i, "KurssiNimi": "A", "OpsKuvaus": None} for i in (1, 2)]
+        haut, tallennukset, vaihdot = [], [], []
+
+        def hae(tid, tiiv, tmid):
+            haut.append(tmid)
+            return kandidaatit if haut.count(tmid) == 1 else []
+
+        with patch("luokittelu.llmluokittelu.mallit.vaadi_asetelmat", return_value=asetelmat), \
+             patch("luokittelu.llmluokittelu.mallit.hae_kurssit_idlla", return_value=kandidaatit), \
+             patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet", side_effect=hae), \
+             patch("llm.kutsu.kysy", return_value=self.LLM_VASTAUS), \
+             patch("luokittelu.llmluokittelu.mallit.tallenna_llm_luokitukset",
+                   side_effect=lambda tid, a, rivit, tiiviste: tallennukset.append((a["TMID"], len(rivit)))), \
+             patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
+            tulos = llmluokittelu.aja({"TID": 1, "Luokittelukehote": "Arvioi."},
+                                      asetelma_cb=lambda a, nro, lkm: vaihdot.append((a["Nimi"], nro, lkm)), **kw)
+        return tulos, tallennukset, vaihdot
+
+    def test_aja_kaikilla_asetelmilla(self):
+        tulos, tallennukset, vaihdot = self._aja_kahdella()
+        assert tallennukset == [(1, 2), (2, 2)]
+        assert vaihdot == [("a", 1, 2), ("b", 2, 2)]
+        assert tulos == (2, 2, 0)   # päätösten summa: kumpikin 1 mukaan + 1 hylätty
+
+    def test_keskeytys_ei_aloita_seuraavaa_asetelmaa(self):
+        _, tallennukset, vaihdot = self._aja_kahdella(edistyminen_cb=lambda *a: True)
+        assert [t[0] for t in tallennukset] == [1] and len(vaihdot) == 1
+
+    def test_laske_tyo_summaa_asetelmat(self):
+        asetelmat = [{"TMID": 1}, {"TMID": 2}]
+        with patch("luokittelu.llmluokittelu.mallit.vaadi_asetelmat", return_value=asetelmat), \
+             patch("luokittelu.llmluokittelu.mallit.laske_luokittelutyo",
+                   side_effect=lambda tid, tiiv, tmid: {1: (3, 0), 2: (3, 40), None: (7, 0)}[tmid]):
+            assert llmluokittelu.laske_tyo({"TID": 1, "Luokittelukehote": "k"}, "t") == (6, 40)
+            assert llmluokittelu.laske_tyo({"TID": 1, "Luokittelukehote": " "}, "t") == (7, 0)
