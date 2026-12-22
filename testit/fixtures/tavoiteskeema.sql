@@ -16,10 +16,13 @@
   CONSTRAINT `ListaLlmKasitelty_ibfk_2` FOREIGN KEY (`KysID`) REFERENCES `Kysymykset` (`KysID`) ON DELETE CASCADE
   CONSTRAINT `ListaYhdistys_ibfk_1` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE
   CONSTRAINT `ListaYhdistys_ibfk_2` FOREIGN KEY (`KysID`) REFERENCES `Kysymykset` (`KysID`) ON DELETE CASCADE
+  CONSTRAINT `LlmKutsu_ibfk_1` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE
+  CONSTRAINT `LlmKutsu_ibfk_2` FOREIGN KEY (`TMID`) REFERENCES `TutkimusMalli` (`TMID`) ON DELETE SET NULL
   CONSTRAINT `RaporttiOsio_ibfk_1` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE
   CONSTRAINT `RaporttiTuoreus_ibfk_1` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE
   CONSTRAINT `TutkimusKorkeakoulu_ibfk_1` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE
   CONSTRAINT `TutkimusKorkeakoulu_ibfk_2` FOREIGN KEY (`KKID`) REFERENCES `Korkeakoulu` (`KKID`) ON DELETE CASCADE
+  CONSTRAINT `TutkimusMalli_ibfk_1` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE
   CONSTRAINT `Vastaukset_ibfk_1` FOREIGN KEY (`KysID`) REFERENCES `Kysymykset` (`KysID`) ON DELETE CASCADE
   CONSTRAINT `Vastaukset_ibfk_2` FOREIGN KEY (`KID`) REFERENCES `Kurssi` (`KID`) ON DELETE CASCADE
   CONSTRAINT `Vastaukset_ibfk_3` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE
@@ -35,10 +38,12 @@
   KEY `KysID` (`KysID`)
   KEY `Kysymykset_ibfk_1` (`TID`)
   KEY `TID` (`TID`)
+  KEY `TMID` (`TMID`)
   KEY `Vastaukset_ibfk_2` (`KID`)
   KEY `idx_kkid_vuosi` (`KKID`,`VuosiAlku`,`VuosiLoppu`)
   KEY `idx_tid_ajo` (`TID`,`Ajo`)
   KEY `idx_tid_ajo` (`TID`,`Ajo`)
+  KEY `idx_tid_tmid_vaihe` (`TID`,`TMID`,`Vaihe`)
   KEY `idx_tid` (`TID`)
   KEY `idx_tid` (`TID`)
   KEY `idx_tid` (`TID`)
@@ -51,11 +56,13 @@
   PRIMARY KEY (`KysID`)
   PRIMARY KEY (`KysID`)
   PRIMARY KEY (`KysID`,`Lahde`,`Kohde`)
+  PRIMARY KEY (`LKID`)
   PRIMARY KEY (`RID`)
   PRIMARY KEY (`TID`)
   PRIMARY KEY (`TID`)
   PRIMARY KEY (`TID`,`KKID`)
   PRIMARY KEY (`TLID`)
+  PRIMARY KEY (`TMID`)
   PRIMARY KEY (`VTID`)
   PRIMARY KEY (`VasID`)
   PRIMARY KEY (`nimi`)
@@ -66,12 +73,15 @@
   UNIQUE KEY `uniikki_slug` (`Slug`)
   UNIQUE KEY `uniikki_tid_kid` (`TID`,`KID`)
   UNIQUE KEY `uniikki_tid_kid` (`TID`,`KID`)
+  UNIQUE KEY `uniikki_tid_nimi` (`TID`,`Nimi`)
   UNIQUE KEY `uniikki_tid_osio` (`TID`,`OsioAvain`)
   `Aikaleima` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
   `Aikaleima` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
   `Aikaleima` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
   `Aikaleima` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
+  `Aikaleima` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
   `Aikaleima` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  `Ajatteluponnistus` varchar(16) DEFAULT NULL
   `Ajo` varchar(32) NOT NULL
   `Ajo` varchar(32) NOT NULL
   `ApiOsoite` text
@@ -83,6 +93,7 @@
   `HyvaksyjaNimi` varchar(255) DEFAULT NULL
   `HyvaksyjaSahkoposti` varchar(255) DEFAULT NULL
   `Hyvaksytty` tinyint(1) NOT NULL
+  `Jarjestys` int NOT NULL DEFAULT '0'
   `Juurisyy` varchar(32) DEFAULT NULL
   `Juurisyy` varchar(32) DEFAULT NULL
   `KAID` int NOT NULL AUTO_INCREMENT
@@ -105,18 +116,22 @@
   `Kehotetiiviste` varchar(64) DEFAULT NULL
   `Kehotetiiviste` varchar(64) DEFAULT NULL
   `Kehotetiiviste` varchar(64) DEFAULT NULL
+  `KestoMs` int DEFAULT NULL
   `Kohde` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL
   `Koodi` varchar(50) DEFAULT NULL
   `KouluNimi` varchar(255) NOT NULL
   `KurssiNimi` varchar(255) NOT NULL
+  `Kustannus` decimal(12,6) DEFAULT NULL
   `KysID` int NOT NULL
   `KysID` int NOT NULL
   `KysID` int NOT NULL
   `KysID` int NOT NULL
   `KysID` int NOT NULL AUTO_INCREMENT
   `Kysymys` text NOT NULL
+  `LKID` int NOT NULL AUTO_INCREMENT
   `LahdeId` varchar(50) DEFAULT NULL
   `Lahde` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL
+  `Lampotila` decimal(3,2) DEFAULT NULL
   `Laskentatiiviste` varchar(64) DEFAULT NULL
   `Lista` json DEFAULT NULL
   `Lista` json DEFAULT NULL
@@ -135,8 +150,12 @@
   `Malli` varchar(120) DEFAULT NULL
   `Malli` varchar(120) DEFAULT NULL
   `Malli` varchar(120) DEFAULT NULL
+  `Malli` varchar(120) NOT NULL
+  `Malli` varchar(120) NOT NULL
   `Mukana` tinyint(1) DEFAULT NULL
   `Mukana` tinyint(1) DEFAULT NULL
+  `Nimi` varchar(200) NOT NULL
+  `Onnistui` tinyint(1) NOT NULL
   `Opetusvuosi` varchar(20) NOT NULL DEFAULT ''
   `Opintopisteet` varchar(30) DEFAULT NULL
   `Oppiaine` text
@@ -168,15 +187,24 @@
   `TID` int NOT NULL
   `TID` int NOT NULL
   `TID` int NOT NULL
+  `TID` int NOT NULL
+  `TID` int NOT NULL
   `TID` int NOT NULL AUTO_INCREMENT
   `TLID` int NOT NULL AUTO_INCREMENT
+  `TMID` int DEFAULT NULL
+  `TMID` int NOT NULL AUTO_INCREMENT
+  `Tarjoaja` varchar(120) DEFAULT NULL
   `Tarkistettu` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
   `Taso` varchar(30) DEFAULT NULL
   `Tasorajaus` varchar(255) DEFAULT NULL
   `Teksti` mediumtext NOT NULL
   `Tiiviste` varchar(64) NOT NULL
+  `TokenitAjattelu` int DEFAULT NULL
+  `TokenitSisaan` int DEFAULT NULL
+  `TokenitUlos` int DEFAULT NULL
   `UusiTila` tinyint(1) NOT NULL
   `VTID` int NOT NULL AUTO_INCREMENT
+  `Vaihe` varchar(20) NOT NULL
   `VasID` int NOT NULL AUTO_INCREMENT
   `Vastaus` text
   `Vastaus` text
@@ -185,6 +213,8 @@
   `VuosiLoppu` smallint unsigned GENERATED ALWAYS AS ((case when (char_length(substring_index(`Opetusvuosi`,_utf8mb4'-',-(1))) = 4) then cast(substring_index(`Opetusvuosi`,_utf8mb4'-',-(1)) as unsigned) else (((cast(substring_index(`Opetusvuosi`,_utf8mb4'-',1) as unsigned) DIV 100) * 100) + cast(substring_index(`Opetusvuosi`,_utf8mb4'-',-(1)) as unsigned)) end)) VIRTUAL
   `ajettu` datetime DEFAULT CURRENT_TIMESTAMP
   `nimi` varchar(64) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -227,10 +257,14 @@
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
 /*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -271,6 +305,8 @@
 /*!50503 SET character_set_client = utf8mb4 */;
 /*!50503 SET character_set_client = utf8mb4 */;
 /*!50503 SET character_set_client = utf8mb4 */;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `HitlKorjaus` (
 CREATE TABLE `Korkeakoulu` (
 CREATE TABLE `KurssiKuvaus` (
@@ -281,9 +317,11 @@ CREATE TABLE `Kurssiluokitus` (
 CREATE TABLE `Kysymykset` (
 CREATE TABLE `ListaLlmKasitelty` (
 CREATE TABLE `ListaYhdistys` (
+CREATE TABLE `LlmKutsu` (
 CREATE TABLE `RaporttiOsio` (
 CREATE TABLE `RaporttiTuoreus` (
 CREATE TABLE `TutkimusKorkeakoulu` (
+CREATE TABLE `TutkimusMalli` (
 CREATE TABLE `Tutkimus` (
 CREATE TABLE `Vastaukset_testi` (
 CREATE TABLE `Vastaukset` (
@@ -298,9 +336,11 @@ DROP TABLE IF EXISTS `Kurssiluokitus`;
 DROP TABLE IF EXISTS `Kysymykset`;
 DROP TABLE IF EXISTS `ListaLlmKasitelty`;
 DROP TABLE IF EXISTS `ListaYhdistys`;
+DROP TABLE IF EXISTS `LlmKutsu`;
 DROP TABLE IF EXISTS `RaporttiOsio`;
 DROP TABLE IF EXISTS `RaporttiTuoreus`;
 DROP TABLE IF EXISTS `TutkimusKorkeakoulu`;
+DROP TABLE IF EXISTS `TutkimusMalli`;
 DROP TABLE IF EXISTS `Tutkimus`;
 DROP TABLE IF EXISTS `Vastaukset_testi`;
 DROP TABLE IF EXISTS `Vastaukset`;

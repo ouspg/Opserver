@@ -138,7 +138,7 @@ def test_nayta_tilanne_yhdenmukainen_suppilo():
         assert vanha not in teksti
 
 
-def test_aja_llm_tyhjentaa_ruudun_vahvistusvalikon_jalkeen():
+def test_aja_llm_tyhjentaa_ruudun_vahvistusvalikon_jalkeen(oletusasetelma):
     """Regressio: 'kehote muuttunut' -vahvistusvalikon jälkeen ruutu on
     tyhjennettävä (piirra_otsikko) ennen ajonäkymää, muuten valikkojäänne
     ('… uudelleen (kehote muuttui) …') jää 'Yhdistetään LLM:ään…' -rivin päälle."""

@@ -267,11 +267,12 @@ def aja(tutkimus: dict, edistyminen_cb=None) -> int:
 
     viestit = rakenna_viestit(tutkimus, tilastot, kysymykset)
 
+    asetelma = mallit.vaadi_ensisijainen_asetelma(tid)
     generoitu = 0
     for i, avain in enumerate(OSIOT):
         if edistyminen_cb:
             edistyminen_cb(i, len(OSIOT), avain)
-        teksti = kutsu.kysy(viestit[avain], jarjestelma)
+        teksti = kutsu.kysy(viestit[avain], jarjestelma, asetelma=asetelma, vaihe="raportti")
         mallit.aseta_raportti_osio(tid, avain, teksti, laskentatiiviste=laskenta)
         generoitu += 1
 

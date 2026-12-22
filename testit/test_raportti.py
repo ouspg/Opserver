@@ -51,6 +51,9 @@ KYSYMYKSET = [
 ]
 
 
+
+pytestmark = pytest.mark.usefixtures("oletusasetelma")
+
 class TestTilastoTaulukko:
     def test_sisaltaa_yliopiston_nimen(self):
         tulos = mittarit.tilasto_taulukko(TILASTOT)

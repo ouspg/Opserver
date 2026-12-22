@@ -7,7 +7,6 @@ import os
 import time
 import requests
 from dotenv import load_dotenv
-from llm import kutsu
 
 load_dotenv()
 
@@ -84,13 +83,12 @@ def muoto_kentta(malli_tiedot: dict) -> str:
     return "—"
 
 
-def muototuki_varoitus(malli: str | None = None) -> str | None:
+def muototuki_varoitus(malli: str) -> str | None:
     """Varoitusteksti jos malli EI ilmoita tukevansa response_formatia, muuten None.
 
     Perustuu jo haetun /models-listan supported_parameters-kenttään — ei uutta
     pyyntöä. Palauttaa None jos mallia ei löydy tai kenttää ei ole (ei voida
     päätellä; saatavuus tarkistetaan erikseen)."""
-    malli = malli or kutsu.hae_malli()
     tiedot = hae_malli_tiedot(malli)
     tuetut = tiedot.get("supported_parameters") if tiedot else None
     if not tuetut:
@@ -150,17 +148,16 @@ def muotoile_taulukko(mallit: list[dict]) -> tuple[list[str], list[str]]:
     return [otsikkorivi, viiva], datarivit
 
 
-def tarkista_saatavuus(malli: str | None = None) -> None:
-    """Nostaa virheen jos malli ei ole saatavilla. Oletuksena .env:n LLM_MODEL.
+def tarkista_saatavuus(malli: str) -> None:
+    """Nostaa virheen jos malli ei ole saatavilla.
 
     EnvironmentError jos mallia ei ole asetettu, RuntimeError jos sitä ei
     löydy palveluntarjoajan listalta.
     """
-    malli = malli or kutsu.hae_malli()
     if not malli:
-        raise EnvironmentError("LLM_MODEL puuttuu .env-tiedostosta")
+        raise EnvironmentError("Mallia ei ole asetettu")
     if not on_saatavilla(malli):
         raise RuntimeError(
             f"Malli '{malli}' ei ole saatavilla palveluntarjoajalla. "
-            f"Tarkista LLM_MODEL .env-tiedostossa (ks. LLM-asetukset-valikko)."
+            f"Vaihda tutkimuksen malliasetelma (Tutkimusten hallinta → Muokkaa tutkimusta → Mallit)."
         )

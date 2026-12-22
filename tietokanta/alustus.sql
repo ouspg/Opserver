@@ -129,6 +129,26 @@ CREATE TABLE IF NOT EXISTS `ListaYhdistys` (
   CONSTRAINT `ListaYhdistys_ibfk_1` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE,
   CONSTRAINT `ListaYhdistys_ibfk_2` FOREIGN KEY (`KysID`) REFERENCES `Kysymykset` (`KysID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE TABLE IF NOT EXISTS `LlmKutsu` (
+  `LKID` int NOT NULL AUTO_INCREMENT,
+  `TID` int NOT NULL,
+  `TMID` int DEFAULT NULL,
+  `Malli` varchar(120) NOT NULL,
+  `Vaihe` varchar(20) NOT NULL,
+  `Tarjoaja` varchar(120) DEFAULT NULL,
+  `TokenitSisaan` int DEFAULT NULL,
+  `TokenitUlos` int DEFAULT NULL,
+  `TokenitAjattelu` int DEFAULT NULL,
+  `Kustannus` decimal(12,6) DEFAULT NULL,
+  `KestoMs` int DEFAULT NULL,
+  `Onnistui` tinyint(1) NOT NULL,
+  `Aikaleima` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`LKID`),
+  KEY `idx_tid_tmid_vaihe` (`TID`,`TMID`,`Vaihe`),
+  KEY `TMID` (`TMID`),
+  CONSTRAINT `LlmKutsu_ibfk_1` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE,
+  CONSTRAINT `LlmKutsu_ibfk_2` FOREIGN KEY (`TMID`) REFERENCES `TutkimusMalli` (`TMID`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 CREATE TABLE IF NOT EXISTS `RaporttiOsio` (
   `RID` int NOT NULL AUTO_INCREMENT,
   `TID` int NOT NULL,
@@ -168,6 +188,18 @@ CREATE TABLE IF NOT EXISTS `TutkimusKorkeakoulu` (
   KEY `KKID` (`KKID`),
   CONSTRAINT `TutkimusKorkeakoulu_ibfk_1` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE,
   CONSTRAINT `TutkimusKorkeakoulu_ibfk_2` FOREIGN KEY (`KKID`) REFERENCES `Korkeakoulu` (`KKID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE TABLE IF NOT EXISTS `TutkimusMalli` (
+  `TMID` int NOT NULL AUTO_INCREMENT,
+  `TID` int NOT NULL,
+  `Malli` varchar(120) NOT NULL,
+  `Ajatteluponnistus` varchar(16) DEFAULT NULL,
+  `Lampotila` decimal(3,2) DEFAULT NULL,
+  `Nimi` varchar(200) NOT NULL,
+  `Jarjestys` int NOT NULL DEFAULT '0',
+  PRIMARY KEY (`TMID`),
+  UNIQUE KEY `uniikki_tid_nimi` (`TID`,`Nimi`),
+  CONSTRAINT `TutkimusMalli_ibfk_1` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 CREATE TABLE IF NOT EXISTS `Vastaukset` (
   `VasID` int NOT NULL AUTO_INCREMENT,

@@ -65,19 +65,16 @@ class TestSaatavuus:
 
     def test_tarkista_saatavuus_lapaisee_kun_loytyy(self):
         with patch.dict(os.environ, _ENV), patch("llm.mallitiedot.requests.get", return_value=_mock_get(_DATA)):
-            mallitiedot.tarkista_saatavuus()  # ei nosta virhettä
+            mallitiedot.tarkista_saatavuus("openai/gpt-oss-120b:free")  # ei nosta virhettä
 
     def test_tarkista_saatavuus_nostaa_kun_ei_loydy(self):
-        env = {**_ENV, "LLM_MODEL": "ei/olemassa"}
-        with patch.dict(os.environ, env), patch("llm.mallitiedot.requests.get", return_value=_mock_get(_DATA)):
+        with patch.dict(os.environ, _ENV), patch("llm.mallitiedot.requests.get", return_value=_mock_get(_DATA)):
             with pytest.raises(RuntimeError):
-                mallitiedot.tarkista_saatavuus()
+                mallitiedot.tarkista_saatavuus("ei/olemassa")
 
     def test_tarkista_saatavuus_nostaa_kun_malli_puuttuu(self):
-        env = {**_ENV, "LLM_MODEL": ""}
-        with patch.dict(os.environ, env):
-            with pytest.raises(EnvironmentError):
-                mallitiedot.tarkista_saatavuus()
+        with pytest.raises(EnvironmentError):
+            mallitiedot.tarkista_saatavuus("")
 
 
 class TestTuoreus:
@@ -116,19 +113,19 @@ class TestMuoto:
         data = [{"id": "m/x", "supported_parameters": ["tools"]}]
         with patch.dict(os.environ, {**_ENV, "LLM_MODEL": "m/x"}), \
              patch("llm.mallitiedot.requests.get", return_value=_mock_get(data)):
-            assert mallitiedot.muototuki_varoitus() is not None
+            assert mallitiedot.muototuki_varoitus("m/x") is not None
 
     def test_ei_varoitusta_kun_response_format_tuettu(self):
         data = [{"id": "m/x", "supported_parameters": ["response_format"]}]
         with patch.dict(os.environ, {**_ENV, "LLM_MODEL": "m/x"}), \
              patch("llm.mallitiedot.requests.get", return_value=_mock_get(data)):
-            assert mallitiedot.muototuki_varoitus() is None
+            assert mallitiedot.muototuki_varoitus("m/x") is None
 
     def test_ei_varoitusta_kun_tietoa_ei_ole(self):
         data = [{"id": "m/x"}]  # ei supported_parameters -kenttää
         with patch.dict(os.environ, {**_ENV, "LLM_MODEL": "m/x"}), \
              patch("llm.mallitiedot.requests.get", return_value=_mock_get(data)):
-            assert mallitiedot.muototuki_varoitus() is None
+            assert mallitiedot.muototuki_varoitus("m/x") is None
 
 
 class TestTaulukko:

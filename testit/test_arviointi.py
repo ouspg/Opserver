@@ -128,7 +128,7 @@ def aja_ymparisto():
          patch("arviointi.llmarviointi.mallit.hae_valitut_kurssit", return_value=KURSSIT) as kurssit, \
          patch("arviointi.llmarviointi.mallit.hae_vastaus_tiivisteet", return_value={}) as olemassa, \
          patch("arviointi.llmarviointi.kutsu.kysy", return_value=LLM_VASTAUS) as kysy, \
-         patch("arviointi.llmarviointi.kutsu.hae_malli", return_value="m"), \
+         patch("arviointi.llmarviointi.mallit.vaadi_ensisijainen_asetelma", return_value={"Malli": "m"}), \
          patch("arviointi.llmarviointi.mallit.aseta_vastaukset") as aseta, \
          patch("arviointi.llmarviointi._lue_jarjestelmakehote", return_value="system"):
         yield SimpleNamespace(kysymykset=kysymykset, kurssit=kurssit, olemassa=olemassa,

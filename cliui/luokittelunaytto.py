@@ -116,7 +116,7 @@ def _aja_llm(stdscr, tutkimus: dict) -> None:
 
     # Esitarkistus: malli on saatavilla ennen kuin aloitetaan LLM-kutsut.
     # Ohitetaan jos valintakehote on tyhjä → meta-luokittelu ei käytä LLM:ää.
-    if (tutkimus.get("Luokittelukehote") or "").strip() and not llmvaihe.malli_kaytettavissa(stdscr):
+    if (tutkimus.get("Luokittelukehote") or "").strip() and not llmvaihe.malli_kaytettavissa(stdscr, tutkimus):
         return
 
     # Tyhjennä vahvistusvalikon / testiajovaroituksen jäänteet ennen ajonäkymää.

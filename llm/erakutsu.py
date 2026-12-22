@@ -21,15 +21,15 @@ def rakenna_viesti(erä: list[dict], vakaa_prefix: str) -> str:
 
 
 def kysy_json(viesti: str, jarjestelma: str, vakaa_prefix: str, jasenna, uusintaohje: str,
-              json_muoto: bool = False) -> tuple[list[dict], str]:
+              json_muoto: bool = False, *, asetelma: dict, vaihe: str) -> tuple[list[dict], str]:
     """Kysyy ja jäsentää; viallinen tai tyhjä vastaus → yksi uusintayritys uusintaohjeella.
     Palauttaa (tulokset, "ok" | "uusinta"); uusinnan epäonnistuminen nostaa poikkeuksen."""
     try:
         return jasenna(kutsu.kysy(viesti, jarjestelma, json_muoto=json_muoto,
-                                  vakaa_prefix=vakaa_prefix)), "ok"
+                                  vakaa_prefix=vakaa_prefix, asetelma=asetelma, vaihe=vaihe)), "ok"
     except (ValueError, json.JSONDecodeError):
         vastaus = kutsu.kysy(viesti + uusintaohje, jarjestelma, json_muoto=json_muoto,
-                             vakaa_prefix=vakaa_prefix)
+                             vakaa_prefix=vakaa_prefix, asetelma=asetelma, vaihe=vaihe)
         return jasenna(vastaus), "uusinta"
 
 

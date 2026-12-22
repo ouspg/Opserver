@@ -7,6 +7,7 @@
   vastaukset   arviointien vastaukset ja ihmisten korjaukset niihin
   raportti     raporttiosiot, tuoreus, tilastot
   listayhdistys  lista-arvojen mainintamäärät ja yhdistämispäätökset
+  malliasetelmat tutkimuksen malliasetelmat ja LLM-kutsujen kirjanpito
   _yhteiset    kyselyapufunktiot ja rajaus-SQL (yksityinen)
 
 Testeissä sisäisen kutsun patchaus (esim. _rajaus) kohdistetaan määrittelevään moduuliin.
@@ -17,3 +18,4 @@ from tietokanta.luokitukset import *  # noqa: F401,F403
 from tietokanta.vastaukset import *  # noqa: F401,F403
 from tietokanta.raportti import *  # noqa: F401,F403
 from tietokanta.listayhdistys import *  # noqa: F401,F403
+from tietokanta.malliasetelmat import *  # noqa: F401,F403

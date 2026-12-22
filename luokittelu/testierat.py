@@ -12,20 +12,22 @@ import time
 from datetime import datetime
 
 from tietokanta import mallit, testimallit
-from llm import kutsu, tiiviste, kurssimuoto, erakutsu
+from llm import tiiviste, kurssimuoto, erakutsu
 from luokittelu import llmluokittelu
 
 TILASTOPOLKU = "testitulokset/luokittelu_testierat.jsonl"
 
 
-def _mittaa_era(era: list[dict], luokittelukehote: str, jarjestelma: str) -> tuple[dict, list[dict]]:
+def _mittaa_era(era: list[dict], luokittelukehote: str, jarjestelma: str,
+                asetelma: dict) -> tuple[dict, list[dict]]:
     """Lähettää yhden erän LLM:lle kuten tuotantoajo. Palauttaa (mittaustiedot, tulokset)."""
     vakaa_prefix = f"{luokittelukehote}\n\nArvioi seuraavat kurssit:\n"
     viesti = erakutsu.rakenna_viesti(era, vakaa_prefix)
     alku = time.monotonic()
     try:
         tulokset, jasennys = erakutsu.kysy_json(viesti, jarjestelma, vakaa_prefix,
-                                                llmluokittelu._erittele_json, llmluokittelu._UUSINTAOHJE)
+                                                llmluokittelu._erittele_json, llmluokittelu._UUSINTAOHJE,
+                                                asetelma=asetelma, vaihe="luokittelu")
     except Exception:
         tulokset, jasennys = [], "epaonnistui"
     kesto = time.monotonic() - alku
@@ -54,7 +56,8 @@ def aja_testierat(tutkimus: dict, erakoko: int, montako_era: int,
     luokittelukehote = tutkimus["Luokittelukehote"]
     jarjestelma = llmluokittelu._lue_jarjestelmakehote()
     tiiv = tiiviste.luokittelu(luokittelukehote, jarjestelma)
-    malli = kutsu.hae_malli()
+    asetelma = mallit.vaadi_ensisijainen_asetelma(tid)
+    malli = asetelma["Malli"]
 
     # Satunnaisotos ilman takaisinpanoa → sama kurssi ei voi osua kahteen erään.
     kandidaatit = mallit.hae_luokittelemattomat_kevyet(tid, tiiv)
@@ -64,7 +67,7 @@ def aja_testierat(tutkimus: dict, erakoko: int, montako_era: int,
     ajo_id = datetime.now().strftime("%Y%m%dT%H%M%S")
     tietueet = []
     for era_nro, era in enumerate(erat, 1):
-        mittaus, tulokset = _mittaa_era(era, luokittelukehote, jarjestelma)
+        mittaus, tulokset = _mittaa_era(era, luokittelukehote, jarjestelma, asetelma)
 
         # Kirjaa kunkin kurssin tulos testitauluun (ajotunnuksella, poistettavissa)
         for tulos in kurssimuoto.siivoa_tulokset(tulokset, {k["KID"] for k in era}):

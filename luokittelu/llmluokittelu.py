@@ -2,7 +2,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from tietokanta import mallit
-from llm import kutsu, tiiviste, kehotteet, kurssimuoto, asetukset, erakutsu
+from llm import tiiviste, kehotteet, kurssimuoto, asetukset, erakutsu
 
 _OLETUS_ERAKOKO = 20  # kursseja per LLM-kutsu; .env:n LUOKITTELU_ERAKOKO ohittaa
 _OLETUS_RINNAKKAISUUS = 5  # rinnakkaisia LLM-kutsuja; .env:n LLM_RINNAKKAISUUS ohittaa
@@ -35,11 +35,13 @@ def _erittele_json(teksti: str) -> list[dict]:
 _UUSINTAOHJE = "\n\nPalauta PELKKÄ JSON-taulukko."
 
 
-def _luokittele_erä(erä: list[dict], luokittelukehote: str, jarjestelma: str) -> list[dict]:
+def _luokittele_erä(erä: list[dict], luokittelukehote: str, jarjestelma: str,
+                   asetelma: dict) -> list[dict]:
     """Lähettää yhden erän LLM:lle ja palauttaa jäsennetyn vastauksen."""
     vakaa_prefix = f"{luokittelukehote}\n\nArvioi seuraavat kurssit:\n"
     viesti = erakutsu.rakenna_viesti(erä, vakaa_prefix)
-    return erakutsu.kysy_json(viesti, jarjestelma, vakaa_prefix, _erittele_json, _UUSINTAOHJE)[0]
+    return erakutsu.kysy_json(viesti, jarjestelma, vakaa_prefix, _erittele_json, _UUSINTAOHJE,
+                              asetelma=asetelma, vaihe="luokittelu")[0]
 
 
 def laske_tiiviste(tutkimus: dict) -> str:
@@ -82,7 +84,8 @@ def aja(tutkimus: dict, edistyminen_cb=None) -> tuple[int, int, int]:
             edistyminen_cb(n, n, 1, 1, n, 0, 0)  # kaikki mukaan
         return n, 0, 0
 
-    malli = kutsu.hae_malli()
+    asetelma = mallit.vaadi_ensisijainen_asetelma(tid)
+    malli = asetelma["Malli"]
     koko = erakoko()
     yhteensa = len(kandidaatit)
     mukana = 0
@@ -119,7 +122,7 @@ def aja(tutkimus: dict, edistyminen_cb=None) -> tuple[int, int, int]:
         # kesken. kutsu.py tahdistaa ja backoffaa säieturvallisesti yli kutsujen.
         with ThreadPoolExecutor(max_workers=rinnakkaisuus()) as suoritin:
             tulevat = {
-                suoritin.submit(_luokittele_erä, erä, luokittelukehote, jarjestelma): erä
+                suoritin.submit(_luokittele_erä, erä, luokittelukehote, jarjestelma, asetelma): erä
                 for erä in erat
             }
             for tuleva in as_completed(tulevat):

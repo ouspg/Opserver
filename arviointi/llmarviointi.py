@@ -140,11 +140,12 @@ def _vakaa_prefix(arviointikehote: str, kysymykset: list[dict]) -> str:
     return f"{arviointikehote}\n\n{_rakenna_kysymysteksti(kysymykset)}\n\nArvioi seuraavat kurssit:\n"
 
 
-def _arvioi_erä(erä: list[dict], arviointikehote: str, kysymykset: list[dict], jarjestelma: str) -> list[dict]:
+def _arvioi_erä(erä: list[dict], arviointikehote: str, kysymykset: list[dict], jarjestelma: str,
+               asetelma: dict) -> list[dict]:
     vakaa_prefix = _vakaa_prefix(arviointikehote, kysymykset)
     viesti = erakutsu.rakenna_viesti(erä, vakaa_prefix)
     return erakutsu.kysy_json(viesti, jarjestelma, vakaa_prefix, _erittele_json, _UUSINTAOHJE,
-                              json_muoto=True)[0]
+                              json_muoto=True, asetelma=asetelma, vaihe="arviointi")[0]
 
 
 def _tarvitsee_ajon(tila: dict | None, nyky_tiiviste: str) -> bool:
@@ -286,7 +287,8 @@ def aja(tutkimus: dict, edistyminen_cb=None, max_erat: int | None = None,
     if max_erat is not None:
         erat = erat[:max_erat]
 
-    malli = kutsu.hae_malli()
+    asetelma = mallit.vaadi_ensisijainen_asetelma(tutkimus["TID"])
+    malli = asetelma["Malli"]
     yhteensa = sum(len(erä) for _, erä in erat)
     arvioidut: set = set()
     käsitelty = 0
@@ -299,7 +301,7 @@ def aja(tutkimus: dict, edistyminen_cb=None, max_erat: int | None = None,
             edistyminen_cb(käsitelty, yhteensa, erä_nro, len(erat), tilasto)
         odotetut = {k["KID"] for k in erä}
         try:
-            raaka = _arvioi_erä(erä, arviointikehote, osa_kysymykset, jarjestelma)
+            raaka = _arvioi_erä(erä, arviointikehote, osa_kysymykset, jarjestelma, asetelma)
             tulokset = kurssimuoto.siivoa_tulokset(raaka, odotetut)
             _tallenna_tulokset(tutkimus["TID"], tulokset, osa_kysymykset, malli, kys_tiiviste)
             puuttuvat = odotetut - {t["id"] for t in tulokset}

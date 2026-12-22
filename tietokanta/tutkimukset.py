@@ -1,5 +1,6 @@
 """Tutkimukset, niiden korkeakoulut ja arviointikysymykset."""
 from tietokanta.yhteys import yhteys
+from tietokanta.malliasetelmat import kopioi_asetelmat
 from tietokanta._yhteiset import (
     _KUVAUS_JOIN, _hae_arvo, _hae_kaikki, _hae_sarake, _hae_yksi, _json, _pura_json,
     _rivit_dikteina, _suorita,
@@ -78,7 +79,7 @@ def poista_tutkimus(tid: int) -> None:
 
 def monista_tutkimus(lahde_tid: int, uusi_nimi: str, uusi_slug: str) -> int:
     """Luo uuden tutkimuksen kopioimalla lähteen määrittelyn (kehotteet, rajaukset,
-    lukuvuosi, verkkosivu, valitut korkeakoulut ja arviointikysymykset).
+    lukuvuosi, verkkosivu, valitut korkeakoulut, arviointikysymykset ja malliasetelmat).
 
     Tuloksia (luokitukset, vastaukset, arvioinnit, raportti) ei kopioida — kopio on
     tuore tutkimus ajettavaksi. Nimi ja slug annetaan uusina.
@@ -107,6 +108,7 @@ def monista_tutkimus(lahde_tid: int, uusi_nimi: str, uusi_slug: str) -> int:
                    FROM Kysymykset WHERE TID = %s ORDER BY KysID""",
                 (uusi_tid, lahde_tid),
             )
+            kopioi_asetelmat(kursori, lahde_tid, uusi_tid)
             return uusi_tid
 
 

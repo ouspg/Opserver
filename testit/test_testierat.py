@@ -14,6 +14,9 @@ _TUTKIMUS = {
 }
 
 
+
+pytestmark = pytest.mark.usefixtures("oletusasetelma")
+
 def _kurssit(n):
     return [
         {"KID": i, "KurssiNimi": f"Kurssi {i}", "Koodi": f"K{i}",
@@ -41,10 +44,9 @@ def mockit():
          patch("luokittelu.testierat.testimallit.aseta_testiluokitus") as aseta, \
          patch("luokittelu.testierat.llmluokittelu._lue_jarjestelmakehote", return_value="JARJ"), \
          patch("luokittelu.testierat.tiiviste.luokittelu", return_value="TIIV"), \
-         patch("luokittelu.testierat.kutsu.hae_malli", return_value="openai/gpt-oss-120b:free"), \
-         patch("luokittelu.testierat.kutsu.hae_viimeisin_kaytto",
+                  patch("llm.kutsu.hae_viimeisin_kaytto",
                return_value={"prompt_tokens": 1000, "completion_tokens": 2048, "finish_reason": "stop"}), \
-         patch("luokittelu.testierat.kutsu.kysy", side_effect=_kaiuta_kysy):
+         patch("llm.kutsu.kysy", side_effect=_kaiuta_kysy):
         yield {"aseta": aseta}
 
 
@@ -96,9 +98,8 @@ def test_sama_kurssi_ei_osu_kahteen_eraan(tmp_path):
          patch("luokittelu.testierat.testimallit.aseta_testiluokitus") as aseta, \
          patch("luokittelu.testierat.llmluokittelu._lue_jarjestelmakehote", return_value="JARJ"), \
          patch("luokittelu.testierat.tiiviste.luokittelu", return_value="TIIV"), \
-         patch("luokittelu.testierat.kutsu.hae_malli", return_value="m"), \
-         patch("luokittelu.testierat.kutsu.hae_viimeisin_kaytto", return_value={"finish_reason": "stop"}), \
-         patch("luokittelu.testierat.kutsu.kysy", side_effect=_kaiuta_kysy):
+         patch("llm.kutsu.hae_viimeisin_kaytto", return_value={"finish_reason": "stop"}), \
+         patch("llm.kutsu.kysy", side_effect=_kaiuta_kysy):
         testierat.aja_testierat(_TUTKIMUS, erakoko=3, montako_era=3, tilastopolku=str(tmp_path / "t.jsonl"))
     kidt = [c.kwargs["kid"] for c in aseta.call_args_list]
     assert len(kidt) == 9              # 3 × 3 eri kurssia
@@ -113,9 +114,8 @@ def test_pudonneet_kurssit_lasketaan(tmp_path):
          patch("luokittelu.testierat.testimallit.aseta_testiluokitus"), \
          patch("luokittelu.testierat.llmluokittelu._lue_jarjestelmakehote", return_value="JARJ"), \
          patch("luokittelu.testierat.tiiviste.luokittelu", return_value="TIIV"), \
-         patch("luokittelu.testierat.kutsu.hae_malli", return_value="m"), \
-         patch("luokittelu.testierat.kutsu.hae_viimeisin_kaytto", return_value={"finish_reason": "stop"}), \
-         patch("luokittelu.testierat.kutsu.kysy", side_effect=lambda *a, **k: _vastaus_json([1])):
+         patch("llm.kutsu.hae_viimeisin_kaytto", return_value={"finish_reason": "stop"}), \
+         patch("llm.kutsu.kysy", side_effect=lambda *a, **k: _vastaus_json([1])):
         testierat.aja_testierat(_TUTKIMUS, erakoko=2, montako_era=1, tilastopolku=str(polku))
     tietue = json.loads(polku.read_text(encoding="utf-8").strip())
     assert tietue["kursseja_lahetetty"] == 2
@@ -131,9 +131,8 @@ def test_jasennys_epaonnistuu_merkitaan(tmp_path):
          patch("luokittelu.testierat.testimallit.aseta_testiluokitus"), \
          patch("luokittelu.testierat.llmluokittelu._lue_jarjestelmakehote", return_value="JARJ"), \
          patch("luokittelu.testierat.tiiviste.luokittelu", return_value="TIIV"), \
-         patch("luokittelu.testierat.kutsu.hae_malli", return_value="m"), \
-         patch("luokittelu.testierat.kutsu.hae_viimeisin_kaytto", return_value={"finish_reason": "length"}), \
-         patch("luokittelu.testierat.kutsu.kysy", side_effect=lambda *a, **k: "ei json"):
+         patch("llm.kutsu.hae_viimeisin_kaytto", return_value={"finish_reason": "length"}), \
+         patch("llm.kutsu.kysy", side_effect=lambda *a, **k: "ei json"):
         testierat.aja_testierat(_TUTKIMUS, erakoko=2, montako_era=1, tilastopolku=str(polku))
     tietue = json.loads(polku.read_text(encoding="utf-8").strip())
     assert tietue["jasennys"] == "epaonnistui"
