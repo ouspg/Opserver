@@ -172,20 +172,23 @@ ALTER TABLE Kurssiluokitus
 ```sql
 ALTER TABLE Vastaukset
   ADD COLUMN TMID int DEFAULT NULL,             -- NULL = ihmisen rivi
-  ADD COLUMN TmidAvain int AS (COALESCE(TMID, 0)) STORED,
   ADD FOREIGN KEY (TMID) REFERENCES TutkimusMalli(TMID) ON DELETE CASCADE,
   DROP INDEX uniikki_kys_kid_kayttaja,
-  ADD UNIQUE KEY uniikki_kys_kid_kayttaja_tmid (KysID, KID, KayttajaNimi, TmidAvain);
--- backfill: LLM-riveille TMID = tutkimuksen migraatiossa luotu asetelma
+  ADD UNIQUE KEY uniikki_kys_kid_kayttaja_tmid (KysID, KID, KayttajaNimi, (COALESCE(TMID, 0)));
+-- backfill: LLM-riveille TMID = saman mallin asetelma, muuten ensisijainen (migraatio 029)
 ```
 
-Generoitu sarake tarvitaan, koska NULL-arvoinen `TMID` (ihmisen rivi) ei osallistuisi
+Avaimessa on lauseke, koska NULL-arvoinen `TMID` (ihmisen rivi) ei osallistuisi
 uniikkiuteen ja ihmisen upsert rikkoutuisi. `Malli`-sarake jää LLM-riville tiedoksi, joten
 `Malli IS NULL` = ihmisen rivi -sääntö säilyy.
 
-- `llmarviointi.aja()`: työ selvitetään per asetelma (`_selvita_tyo` ja `hae_vastaus_tiivisteet`
-  saavat `tmid`:n) ja asetelmia ajetaan kuten luokittelussa.
-- `_arvioimattomat_ehto`, `hae_vastaukset` ja tilannenäkymät laskevat valmiuden per malli.
+- `llmarviointi.aja()`: työ selvitetään per asetelma (`_selvita_tyot`) ja asetelmat ajetaan
+  peräkkäin. Vertailussa mallit vastaavat myös ihmisen korjaamiin kysymyksiin, koska juuri niihin
+  malleja verrataan. Yhden mallin tutkimuksessa ihmisen korjaamia ei ajeta (kuten ennenkin).
+- Vertailussa kurssi on arvioitu, kun jokainen asetelma on vastannut jokaiseen kysymykseen
+  (`_arvioimattomat_ehto`).
+- Asetelman poisto poistaa myös sen arviointivastaukset ja niiden hyväksynnät (CLIUI kysyy
+  vahvistuksen). Ihmisen korjaukset säilyvät.
 - `raportti/kysymystilastot.py` ja muut nykyiset tilastot käyttävät **lopullista vastausta**:
   ihmisen rivi, muuten ensisijaisen mallin rivi. Nykyinen raportti ei siis muutu.
 
@@ -253,6 +256,9 @@ Asteikossa mikä tahansa ero on kiista. Vertailussa raportoidaan lisäksi keskim
 absoluuttinen virhe (MAE).
 
 Kiistanalainen vastaus ilman ihmisen riviä estää etenemisen raporttiin ja tuomariajoon.
+Raportin esto (`llmraportti.kiistaesto`, vaihe 4) tarkistetaan vasta lista-arvojen yhdistämisen
+jälkeen, jotta kirjoitusasuerot eivät ole kiistoja. Hyväksyntä ei ratkaise kiistaa: se kertoo vain,
+että näytetty vastaus kelpaa. Vastaamatta jättänyt asetelma ei tee kiistaa.
 
 **Peukutus** (laajentaa nykyistä `HyvaksyjaNimi`-sarakkeita):
 
@@ -379,7 +385,8 @@ Jokainen skeemaa muuttava PR päivittää `alustus.sql`:n (tai squashin), `tavoi
    Yhden mallin tutkimus toimii täsmälleen ennallaan, ja olemassa olevat testit menevät läpi.
 2. **Luokittelu per malli** (toteutettu, migraatio 028): `LlmLuokitus`, koostus, `AiMukana`, eteneminen estetty.
 3. **WebUI: kiistanalaiset kurssit** (toteutettu; LLM k/N, modaali, suodatin, molemmat listat).
-4. **Arviointi per malli**: `Vastaukset`-avain, vastaustason kiistat, sivukohtainen haku.
+4. **Arviointi per malli** (toteutettu, migraatio 029): `Vastaukset`-avain, vastaustason kiistat, sivukohtainen haku.
+   WebUI näyttää vaiheeseen 5 asti vain ensisijaisen mallin vastauksen eikä merkitse kiistoja.
 5. **WebUI: rinnakkaiset vastaukset + peukut + valitse oikeaksi.**
 6. **Arvioinnin arviointi** (CLIUI, täsmäys + tuomari + kalibrointi).
 7. **Mallivertailu**: `raportti/mallivertailu.py`, API, välilehti. Tuotantokokoinen suorituskykymittaus.

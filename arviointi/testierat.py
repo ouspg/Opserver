@@ -10,7 +10,7 @@ import random
 import time
 from datetime import datetime
 
-from tietokanta import mallit, testimallit
+from tietokanta import testimallit
 from llm import kurssimuoto, erakutsu
 from arviointi import llmarviointi
 
@@ -61,15 +61,16 @@ def aja_testierat(tutkimus: dict, erakoko: int, montako_era: int,
     (testitauluun, ajotunnuksella) ja tilastot tiedostoon. Palauttaa yhteenvedon."""
     polku = tilastopolku or TILASTOPOLKU
     tid = tutkimus["TID"]
-    tieto = llmarviointi._selvita_tyo(tutkimus)
+    tyot = llmarviointi._selvita_tyot(tutkimus)
     ajo_id = datetime.now().strftime("%Y%m%dT%H%M%S")
-    if not tieto["tyo"]:
+    if not tyot or not tyot[0]["tyo"]:
         return {"ajo_id": ajo_id, "eria": 0, "tilastopolku": polku, "tietueet": []}
 
+    tieto = tyot[0]  # testierä ajetaan aina ensisijaisella asetelmalla
     arviointikehote = tieto["arviointikehote"]
     jarjestelma = tieto["jarjestelma"]
     kys_tiiviste = tieto["kys_tiiviste"]
-    asetelma = mallit.vaadi_ensisijainen_asetelma(tid)
+    asetelma = tieto["asetelma"]
     malli = asetelma["Malli"]
 
     # Satunnaisotos työn alla olevista kursseista ilman takaisinpanoa → sama

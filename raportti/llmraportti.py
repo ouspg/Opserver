@@ -252,12 +252,23 @@ Lista-kysymyksen luvut ovat mainintoja, eivät kurssien osuuksia, jotka summautu
 Älä toista johdannon taustaväitettä."""
 
 
+def kiistaesto(tid: int) -> str | None:
+    """Miksi raporttia ei voi generoida: mallien eriävät vastaukset odottavat ihmistä. None = voi."""
+    n = mallit.laske_kiistanalaiset_vastaukset(tid)
+    if not n:
+        return None
+    return f"{n} kiistanalaista arviointivastausta odottaa HITL-päätöstä — korjaa ne WebUI:n arvioinneissa."
+
+
 def aja(tutkimus: dict, edistyminen_cb=None) -> int:
     """Generoi raporttiosiot LLM:llä ja tallentaa ne tietokantaan.
 
     Palauttaa generoitujen osioiden määrän. Idempotentti — korvaa olemassa olevat.
+    ValueError, jos arvioinneissa on ratkaisemattomia kiistoja (kiistaesto).
     """
     tid = tutkimus["TID"]
+    if esto := kiistaesto(tid):
+        raise ValueError(esto)
     jarjestelma = _lue_jarjestelmakehote()
     tilastot = mallit.hae_tilastot_yliopistoittain(tid)
     kysymykset = mallit.hae_kysymykset(tid)

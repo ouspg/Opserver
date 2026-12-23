@@ -167,13 +167,13 @@ class TestKysymykset:
     def test_aseta_vastaukset_monirivinen_upsert(self, mock_yhteys):
         """Yksi INSERT koko erälle; TID annetaan (ei alikyselyä per rivi); lista JSONiksi."""
         yht, kursori = mock_yhteys
-        mallit.aseta_vastaukset(2, [(1, 7, "Perustelu", "m", 4.0, "korkea", ["a", "b"], "t1"),
-                                    (1, 8, "x", "", None, None, None, None)])
+        mallit.aseta_vastaukset(2, [(1, 7, "Perustelu", "m", 4.0, "korkea", ["a", "b"], "t1", 7),
+                                    (1, 8, "x", "", None, None, None, None, 7)])
         kursori.execute.assert_called_once()
         sql, params = kursori.execute.call_args[0]
-        assert "INSERT INTO Vastaukset" in sql and sql.count("(%s,%s,%s,%s,%s,%s,%s,%s,%s)") == 2
-        assert params[:9] == [2, 1, 7, "Perustelu", "m", 4.0, "korkea", '["a", "b"]', "t1"]
-        assert params[9:] == [2, 1, 8, "x", "", None, None, None, None]   # lista None → NULL
+        assert "INSERT INTO Vastaukset" in sql and sql.count("(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)") == 2
+        assert params[:10] == [2, 1, 7, "Perustelu", "m", 4.0, "korkea", '["a", "b"]', "t1", 7]
+        assert params[10:] == [2, 1, 8, "x", "", None, None, None, None, 7]   # lista None → NULL
 
     def test_hae_vastaukset_parsii_lista_jsonin(self, mock_yhteys):
         yht, kursori = mock_yhteys

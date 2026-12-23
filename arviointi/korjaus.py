@@ -39,7 +39,7 @@ def korjaa_raaka_json(tid: int, edistyminen_cb=None) -> tuple[int, int]:
                 ohitetut += 1
             else:
                 osa.append((rivi["KysID"], rivi["KID"], vastaus, rivi.get("Malli") or "",
-                            pisteet, luokka, lista, rivi.get("Kehotetiiviste")))
+                            pisteet, luokka, lista, rivi.get("Kehotetiiviste"), rivi.get("TMID")))
         if osa:
             mallit.aseta_vastaukset(tid, osa)
             korjatut += len(osa)

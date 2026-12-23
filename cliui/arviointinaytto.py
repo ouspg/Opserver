@@ -50,7 +50,9 @@ def _piirra_edistyminen(stdscr, otsikko: str, tila_rivi: str, tilasto: dict) -> 
     stdscr.refresh()
 
 
-def _nayta_yhteenveto(stdscr, otsikko: str, keskeytetty: bool, tilasto: dict, yhteensa: int) -> None:
+def _nayta_yhteenveto(stdscr, otsikko: str, keskeytetty: bool, tilasto: dict, yhteensa: int,
+                     kiistat: int | None = None) -> None:
+    """kiistat annettu = vertailu: luvut ovat asetelmien summia."""
     stdscr.erase()
     piirra_otsikko(stdscr, f"{otsikko} — {'keskeytetty' if keskeytetty else 'valmis'}")
     _piirra_tilasto(stdscr, tilasto, 3)
@@ -59,6 +61,11 @@ def _nayta_yhteenveto(stdscr, otsikko: str, keskeytetty: bool, tilasto: dict, yh
     if kesken > 0:
         stdscr.addstr(rivi, 0, f"Jäljellä vielä {kesken} kurssia (aja uudelleen jatkaaksesi).")
         rivi += 1
+    if kiistat is not None:
+        stdscr.addstr(rivi, 0, "Luvut ovat kaikkien mallien arviointien summia.")
+        stdscr.addstr(rivi + 1, 0, f"Kiistanalaisia vastauksia: {kiistat}"
+                                   + (" — ratkaise WebUI:ssa ennen raporttia" if kiistat else ""))
+        rivi += 2
     nayta_viesti(stdscr, "", rivi + 1)
 
 
@@ -132,18 +139,22 @@ def _aja_llm(stdscr, tutkimus: dict, vain_yksi_era: bool = False) -> None:
 
     # Varoita siirtämättömistä testiajoista: ne käsiteltäisiin nyt uudelleen,
     # ellei niitä siirretä ensin varsinaiseen aineistoon. Kevyt tiivistehaku
-    # (ei vedä kursseja/vastauksia — täysi _selvita_tyo lasketaan vasta alempana).
+    # (ei vedä kursseja/vastauksia — täysi _selvita_tyot lasketaan vasta alempana).
     tiivisteet = list(llmarviointi._kysymystiivisteet(tutkimus).values())
     siirrettavat = testimallit.hae_siirrettavat_ajot_arviointi(tutkimus["TID"], tiivisteet)
     if not llmvaihe.kasittele_siirrettavat(stdscr, _vaihe(), siirrettavat):
         return
     piirra_otsikko(stdscr, f"{otsikko} — {tutkimus['LuokittelunNimi']}")
 
+    if not llmvaihe.malli_kaytettavissa(stdscr, tutkimus):
+        return
+
     # Selvitä työ KERRAN (mahdollisen testajosiirron jälkeen) ja jaa se
-    # työmäärälaskennalle ja ajolle — muuten _selvita_tyo (kaikki kurssit +
+    # työmäärälaskennalle ja ajolle — muuten _selvita_tyot (kaikki kurssit +
     # vastaustiivisteet) ajettaisiin 2–3 kertaa peräkkäin etäpalvelinta vasten.
-    tieto = llmarviointi._selvita_tyo(tutkimus)
-    uudet, taydennettavat, muuttuneet = llmarviointi.laske_tyomaara(tutkimus, tieto=tieto)
+    tyot = llmarviointi._selvita_tyot(tutkimus)
+    vertailu = len(tyot) > 1
+    uudet, taydennettavat, muuttuneet = llmarviointi.laske_tyomaara(tyot)
     yhteensa = uudet + taydennettavat + muuttuneet
     if yhteensa == 0:
         nayta_viesti(stdscr, "Kaikki mukana olevat kurssit on jo arvioitu nykyisellä kehotteella ja kysymyksillä.")
@@ -163,16 +174,14 @@ def _aja_llm(stdscr, tutkimus: dict, vain_yksi_era: bool = False) -> None:
         if valinta != 0:
             return
 
-    if not llmvaihe.malli_kaytettavissa(stdscr, tutkimus):
-        return
-
     otsikko_ajo = f"{otsikko} — {tutkimus['LuokittelunNimi']}"
     saatu = [dict(_TYHJA_TILASTO)]  # viimeisin tilasto talteen loppunäyttöä varten
     keskeytetty = [False]
 
     def edistyminen(n, yht, erä, erat, tilasto):
         saatu[0] = tilasto
-        _piirra_edistyminen(stdscr, otsikko_ajo, f"Erä {erä}/{erat} — lähettää... ({n}/{yht} käsitelty)", tilasto)
+        malli = f"{tilasto['malli']}: " if vertailu else ""
+        _piirra_edistyminen(stdscr, otsikko_ajo, f"{malli}Erä {erä}/{erat} — lähettää... ({n}/{yht} käsitelty)", tilasto)
 
     def keskeyta():
         if stdscr.getch() in (ord("q"), ord("Q")):
@@ -185,7 +194,7 @@ def _aja_llm(stdscr, tutkimus: dict, vain_yksi_era: bool = False) -> None:
     virhe = None
     try:
         llmarviointi.aja(tutkimus, edistyminen, max_erat=1 if vain_yksi_era else None,
-                         tieto=tieto, keskeyta_cb=keskeyta)
+                         tyot=tyot, keskeyta_cb=keskeyta)
     except EnvironmentError as e:
         virhe = f"Virhe: {e}"
     except Exception as e:
@@ -196,7 +205,8 @@ def _aja_llm(stdscr, tutkimus: dict, vain_yksi_era: bool = False) -> None:
     if virhe:
         nayta_viesti(stdscr, virhe)
         return
-    _nayta_yhteenveto(stdscr, otsikko, keskeytetty[0], saatu[0], yhteensa)
+    _nayta_yhteenveto(stdscr, otsikko, keskeytetty[0], saatu[0], yhteensa,
+                      mallit.laske_kiistanalaiset_vastaukset(tutkimus["TID"]) if vertailu else None)
 
 
 def _testiera_raportti(tulos: dict, erakoko: int) -> list[str]:
@@ -240,4 +250,6 @@ def _nayta_tilanne(stdscr, tutkimus: dict) -> None:
     stdscr.addstr(3, 0, f"Mukaan otettuja kursseja: {mukana_lkm}")
     stdscr.addstr(4, 0, f"Arvioitu:                 {arvioitu_lkm}")
     stdscr.addstr(5, 0, f"Odottaa arviointia:       {arvioimatta_lkm}")
-    nayta_viesti(stdscr, "", 7)
+    if kiistat := mallit.laske_kiistanalaiset_vastaukset(tid):
+        stdscr.addstr(6, 0, f"Kiistanalaisia vastauksia: {kiistat} (mallit eri mieltä, odottaa ihmistä)")
+    nayta_viesti(stdscr, "", 8 if kiistat else 7)

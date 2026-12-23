@@ -221,7 +221,7 @@ class TestKurssiluokitus:
     def test_aseta_vastaus_nollaa_hyvaksynnan(self, mock_yhteys):
         """LLM:n uusi vastaus ei peri vanhan vastauksen peukutusta."""
         yht, kursori = mock_yhteys
-        mallit.aseta_vastaukset(1, [(3, 7, "x", "m", None, None, None, None)])
+        mallit.aseta_vastaukset(1, [(3, 7, "x", "m", None, None, None, None, 1)])
         sql = kursori.execute.call_args[0][0]
         assert "HyvaksyjaNimi = NULL" in sql and "HyvaksyjaSahkoposti = NULL" in sql
 

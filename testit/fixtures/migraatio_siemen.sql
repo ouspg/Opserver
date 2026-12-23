@@ -17,4 +17,5 @@ INSERT INTO HitlKorjaus (TID, KID, UusiTila, Perustelu, KayttajaNimi, Sahkoposti
 INSERT INTO RaporttiOsio (TID, OsioAvain, Teksti) VALUES (1, 'yhteenveto', 't');
 INSERT INTO TutkimusMalli (TMID, TID, Malli, Nimi) VALUES (1, 1, 'testi/malli', 'testi/malli');
 INSERT INTO LlmKutsu (TID, TMID, Malli, Vaihe, Onnistui) VALUES (1, 1, 'testi/malli', 'luokittelu', 1);
+INSERT INTO Vastaukset (KysID, KID, TID, Malli, TMID) VALUES (1, 1, 1, 'testi/malli', 1);
 INSERT INTO LlmLuokitus (TID, KID, TMID, Mukana) VALUES (1, 1, 1, 0);
