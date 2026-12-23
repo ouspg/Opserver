@@ -48,7 +48,9 @@ CREATE TABLE IF NOT EXISTS `Kurssi` (
 CREATE TABLE IF NOT EXISTS `KurssiKuvaus` (
   `KID` int NOT NULL,
   `OpsKuvaus` mediumtext,
+  `RyhmaId` varchar(100) GENERATED ALWAYS AS (if(json_valid(`OpsKuvaus`),json_unquote(json_extract(`OpsKuvaus`,_utf8mb4'$.groupId')),NULL)) VIRTUAL,
   PRIMARY KEY (`KID`),
+  KEY `idx_ryhma` (`RyhmaId`),
   CONSTRAINT `KurssiKuvaus_ibfk_1` FOREIGN KEY (`KID`) REFERENCES `Kurssi` (`KID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 CREATE TABLE IF NOT EXISTS `Kurssiarviointi` (

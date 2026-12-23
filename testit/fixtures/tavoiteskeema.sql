@@ -46,6 +46,7 @@
   KEY `TMID` (`TMID`)
   KEY `Vastaukset_ibfk_2` (`KID`)
   KEY `idx_kkid_vuosi` (`KKID`,`VuosiAlku`,`VuosiLoppu`)
+  KEY `idx_ryhma` (`RyhmaId`)
   KEY `idx_tid_ajo` (`TID`,`Ajo`)
   KEY `idx_tid_ajo` (`TID`,`Ajo`)
   KEY `idx_tid_tmid_vaihe` (`TID`,`TMID`,`Vaihe`)
@@ -184,6 +185,7 @@
   `Pisteet` float DEFAULT NULL
   `RID` int NOT NULL AUTO_INCREMENT
   `Raportointikehote` text
+  `RyhmaId` varchar(100) GENERATED ALWAYS AS (if(json_valid(`OpsKuvaus`),json_unquote(json_extract(`OpsKuvaus`,_utf8mb4'$.groupId')),NULL)) VIRTUAL
   `Sahkoposti` varchar(255) DEFAULT NULL
   `Sahkoposti` varchar(255) NOT NULL
   `Sahkoposti` varchar(255) NOT NULL DEFAULT ''
