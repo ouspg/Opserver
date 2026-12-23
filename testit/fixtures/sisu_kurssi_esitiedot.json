@@ -1,0 +1,69 @@
+{
+  "id": "otm-f53912b7-637a-45d9-8340-4a2fa0190737",
+  "groupId": "otm-f53912b7-637a-45d9-8340-4a2fa0190737",
+  "code": "TKT20021",
+  "name": {
+    "en": "Artificial Intelligence Techniques and Applications",
+    "fi": "Tekoälyn menetelmät ja sovellukset",
+    "sv": "AI-metoder och -tillämpningar"
+  },
+  "compulsoryFormalPrerequisites": [
+    {
+      "prerequisites": [
+        {
+          "courseUnitGroupId": "hy-CU-117375151",
+          "type": "CourseUnit"
+        },
+        {
+          "courseUnitGroupId": "hy-CU-118023867",
+          "type": "CourseUnit"
+        },
+        {
+          "courseUnitGroupId": "hy-CU-132986295",
+          "type": "CourseUnit"
+        }
+      ]
+    },
+    {
+      "prerequisites": [
+        {
+          "courseUnitGroupId": "hy-CU-128548227",
+          "type": "CourseUnit"
+        },
+        {
+          "courseUnitGroupId": "otm-3454f318-e121-49c6-aeea-624631b40438",
+          "type": "CourseUnit"
+        },
+        {
+          "courseUnitGroupId": "otm-e613777c-82ce-43bb-88b8-b06106dd1224",
+          "type": "CourseUnit"
+        },
+        {
+          "courseUnitGroupId": "otm-57c44b9a-a374-40f6-88bc-a93781cb2cc6",
+          "type": "CourseUnit"
+        }
+      ]
+    }
+  ],
+  "recommendedFormalPrerequisites": [
+    {
+      "prerequisites": [
+        {
+          "courseUnitGroupId": "hy-CU-118023867",
+          "type": "CourseUnit"
+        },
+        {
+          "courseUnitGroupId": "hy-CU-117375151",
+          "type": "CourseUnit"
+        },
+        {
+          "courseUnitGroupId": "hy-CU-132986295",
+          "type": "CourseUnit"
+        }
+      ]
+    }
+  ],
+  "prerequisites": {
+    "en": "<p>Programming skills in one or more languages (Python recommended)</p>"
+  }
+}
