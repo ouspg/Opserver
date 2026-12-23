@@ -128,6 +128,7 @@ def kurssi_json_promptiin(kurssi: dict) -> dict:
         "koodi": kurssi.get("Koodi") or "",
         "taso": kurssi.get("Taso") or "",
         "oppiaine": kurssi.get("Oppiaine") or "",
+        "opintopisteet": kurssi.get("Opintopisteet") or "",
         "kuvaus": kuvaus_tekstina(kurssi.get("OpsKuvaus")),
     }
 
