@@ -35,6 +35,14 @@ def test_jasenna_kurssi_perustiedot():
     assert kurssi["opintopisteet"] == "5.0"
 
 
+def test_jasenna_kurssi_vaihteleva_laajuus():
+    def op(**rajat):
+        return _lukija()._jasenna_kurssi({"credits": 5.0, **rajat})["opintopisteet"]
+    assert op(minCredits=3, maxCredits=5) == "3–5"
+    assert op(minCredits=0, maxCredits=5) == "5.0"   # 0 = raja määrittelemättä
+    assert op(minCredits=5, maxCredits=None) == "5.0"
+
+
 def test_jasenna_kurssi_tallentaa_tason_raakana():
     assert _lukija()._jasenna_kurssi(_fixture("peppi_kurssi_45690.json"))["taso"] == "Aineopinnot"
 

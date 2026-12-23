@@ -13,7 +13,7 @@ import requests
 
 from tietokanta import mallit
 from llm.kurssimuoto import SISU_KIELET, kieliketju
-from tiedonhaku.opslukija import OpsLukija
+from tiedonhaku.opslukija import OpsLukija, laajuusvali
 
 TASO_KARTTA = {
     "urn:code:study-level:basic-studies": "perus",
@@ -198,11 +198,10 @@ class SisuLukija(OpsLukija):
             None,
         )
         credits = data.get("credits") or {}
-        op = credits.get("min")
         return {
             "koodi": data.get("code"),
             "kurssi_nimi": _fi(data.get("name"))[:255],
             "taso": _muunna_taso(data.get("studyLevel")),
             "oppiaine": (organisaatiot.get(org_id) or "")[:500],
-            "opintopisteet": str(op) if op is not None else None,
+            "opintopisteet": laajuusvali(credits.get("min"), credits.get("max")),
         }

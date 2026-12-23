@@ -6,6 +6,12 @@ from abc import ABC, abstractmethod
 import requests
 
 
+def laajuusvali(pienin, suurin) -> str | None:
+    """Laajuus tekstinä: "3–5", tai yksi luku jos rajat ovat samat tai toinen puuttuu."""
+    rajat = dict.fromkeys(r for r in (pienin, suurin) if r is not None)
+    return "–".join(map(str, rajat)) or None
+
+
 class OpsLukija(ABC):
     def __init__(self, korkeakoulu: dict):
         self.korkeakoulu = korkeakoulu
