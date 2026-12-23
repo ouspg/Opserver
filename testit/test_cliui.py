@@ -1,4 +1,5 @@
 """Curses-UI testataan pääosin manuaalisesti; tässä vain savutestit."""
+import pytest
 
 
 def test_moduulit_latautuvat():
@@ -220,3 +221,23 @@ def test_valikot_toimintovalikko_ja_vahvistus():
     for syote, odotus in (("Kyllä ", True), ("k", True), ("ei", False), ("", False)):
         with patch.object(valikot, "lue_teksti", return_value=syote):
             assert valikot.vahvista_kylla("scr", "Poistetaanko?", 3) is odotus
+
+
+@pytest.mark.parametrize("nappain, merkitty", [(10, [(1, [1, 3], [3])]), (ord("q"), [])])
+def test_kielikorjaus_merkitaan_vasta_vahvistuksesta(monkeypatch, nappain, merkitty):
+    from cliui import kielikorjausnaytto
+    from llm import kielikorjaus
+
+    class Ruutu(_FakeScr):
+        def refresh(self): pass
+        def clrtoeol(self): pass
+
+    kutsut = []
+    monkeypatch.setattr(kielikorjaus, "etsi", lambda tid, cb: ([1, 3], [3]))
+    monkeypatch.setattr(kielikorjaus.uudelleenajo, "merkitse", lambda *a: kutsut.append(a))
+    ruutu = Ruutu(24, 80, [nappain, 10])
+    kielikorjausnaytto.merkitse_uudelleenajo(ruutu, {"TID": 1, "LuokittelunNimi": "Testi"})
+    assert kutsut == merkitty
+    if not merkitty:
+        teksti = "\n".join(t for _, t in ruutu.piirretyt)
+        assert "kuvauksen 2 kurssista" in teksti and "Luokittelu uudelleen: 2" in teksti

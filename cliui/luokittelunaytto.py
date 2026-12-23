@@ -2,7 +2,7 @@
 from tietokanta import mallit
 from cliui.apurit import piirra_otsikko, nayta_viesti, valitse_listasta
 from cliui.valikot import toimintovalikko, valitse_tutkimus
-from cliui import llmvaihe
+from cliui import kielikorjausnaytto, llmvaihe
 
 
 def _vaihe() -> llmvaihe.Vaihe:
@@ -36,6 +36,7 @@ def _luokittele(stdscr, tutkimus: dict) -> None:
         ("Muokkaa LLM-luokittelun asetuksia", lambda s, t: llmvaihe.muokkaa_asetukset(s, t, _vaihe())),
         ("Siirrä testiajo varsinaiseen aineistoon", lambda s, t: llmvaihe.siirra_testiajo(s, t, _vaihe())),
         ("Poista testiajo", lambda s, t: llmvaihe.poista_testiajo(s, t, _vaihe())),
+        ("Aja kielikorjauksen muuttamat kurssit uudelleen (#141)", kielikorjausnaytto.merkitse_uudelleenajo),
         ("Näytä tilanne", _nayta_tilanne),
     ]
     toimintovalikko(stdscr, f"Luokittele — {tutkimus['LuokittelunNimi']}", toiminnot, tutkimus)
