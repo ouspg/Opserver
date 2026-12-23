@@ -59,7 +59,7 @@ def _vahvista_poisto(stdscr, asetelma: dict) -> bool:
     """Tallennetun asetelman tulokset poistuvat sen mukana → vahvistus."""
     return not asetelma.get("TMID") or valitse_listasta(
         stdscr, f"Poistetaanko {nimi(asetelma)}?",
-        ["Poista asetelma ja kaikki sen LLM-luokitukset ja -arvioinnit (kun lomake tallennetaan)", "Peruuta"]) == 0
+        ["Poista asetelma ja kaikki sen LLM-luokitukset ja -arvioinnit; hyväksytyt säilyvät (kun lomake tallennetaan)", "Peruuta"]) == 0
 
 
 def muokkaa(stdscr, asetelmat: list[dict], _kaikki=None) -> list[dict] | None:

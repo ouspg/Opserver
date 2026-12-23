@@ -17,8 +17,8 @@ def koosta_luokitukset(kursori, tid: int, kidit: list[int] | None = None) -> Non
 
     Yksimielinen päätös → Mukana 1/0, erimielisyys → NULL (kiistanalainen, odottaa ihmistä).
     Peruste, malli ja tiiviste tulevat ensisijaisimmalta vastanneelta asetelmalta.
-    Ihmisen ratkaisemista (HITL-korjaus tai hyväksyntä) päivittyvät vain lukumäärät. Korjaus ei
-    ole enää voimassa, jos meta-suodatuksen uusinta on nollannut päätöksen (Mukana IS NULL).
+    Ihmisen ratkaisemista (HITL-korjaus tai hyväksyntä) päivittyvät vain lukumäärät. Vanhassa
+    datassa meta-suodatuksen uusinta on voinut nollata korjauksen (Mukana IS NULL).
     Kun kurssille ei ole enää yhtään LLM-päätöstä (asetelma poistettu), vain lukumäärät
     nollautuvat ja edellinen lopputulos jää voimaan seuraavaan ajoon asti."""
     l_ehto, l_params = _kid_ehto("l.KID", kidit)
@@ -55,7 +55,6 @@ def tallenna_llm_luokitukset(tid: int, asetelma: dict, rivit: list[tuple],
     if not rivit:
         return
     kidit = [kid for kid, _, _ in rivit]
-    kid_ehto, kid_params = _kid_ehto("KID", kidit)
     with yhteys() as yht:
         with yht.cursor() as kursori:
             _lisaa_rivit(
@@ -69,15 +68,6 @@ def tallenna_llm_luokitukset(tid: int, asetelma: dict, rivit: list[tuple],
             )
             # Meta-suodattamattomalla kurssilla ei ole vielä lopullisen päätöksen riviä.
             _lisaa_rivit(kursori, "INSERT IGNORE INTO Kurssiluokitus (TID, KID)", [(tid, kid) for kid in kidit])
-            # Yhden mallin tutkimuksessa uusi päätös ei peri vanhan päätöksen hyväksyntää.
-            # Vertailussa hyväksyntä on ihmisen kanta, jota toinen malli ei kumoa.
-            kursori.execute(
-                f"""UPDATE Kurssiluokitus kl SET KayttajaNimi = NULL, Sahkoposti = NULL
-                    WHERE TID = %s{kid_ehto} AND KayttajaNimi IS NOT NULL
-                      AND (SELECT COUNT(*) FROM TutkimusMalli tm WHERE tm.TID = %s) = 1
-                      AND NOT EXISTS (SELECT 1 FROM HitlKorjaus h WHERE h.TID = kl.TID AND h.KID = kl.KID)""",
-                (tid, *kid_params, tid),
-            )
             koosta_luokitukset(kursori, tid, kidit)
 
 

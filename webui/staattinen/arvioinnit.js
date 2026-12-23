@@ -217,7 +217,7 @@ function renderArvioinnitTaulu() {
       // tarvitaan virhetaksonomian arviointiin (oliko opas puutteellinen vai LLM väärässä).
       const korjausHtml = korjaus
         ? `<div class="arvio-korjaus">${_renderArviointiSolu(kys, korjaus)}` +
-          `<span class="arvio-korjaaja">Korjannut ${escapeHtml(korjaus.nimi || "?")}` +
+          `<span class="arvio-korjaaja">${korjaus.hyvaksynta ? "👍 Hyväksynyt" : "Korjannut"} ${escapeHtml(korjaus.nimi || "?")}` +
           `${korjaus.juurisyy ? " · " + escapeHtml(JUURISYY_NIMI[korjaus.juurisyy] || korjaus.juurisyy) : ""}</span></div>`
         : "";
       // Hyväksyntä: ihmisen korjaus on aina hyväksytty, LLM-vastauksen voi

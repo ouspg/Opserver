@@ -63,13 +63,13 @@ def test_yksi_malli_toimii_kuten_ennen(db):
     assert _tila(db, "Luokitteluperuste, Malli, Kehotetiiviste")[1] == ("a1", "a", "t1")
     assert _ehdokkaat(A) == [5]
     assert mallit.laske_kiistanalaiset(TID) == 0
-    # Kehote muuttuu: ihmisen korjaamaa ei ajeta, hyväksytty ajetaan ja hyväksyntä nollautuu
+    # Kehote muuttuu: ihmisen korjaamaa ei ajeta, hyväksytty ajetaan mutta hyväksyntä pitää
     _korjaa(3, True)
     mallit.hyvaksy_luokitus(TID, 1, "Liisa", None)
     assert _ehdokkaat(A, "t2") == [1, 2, 4, 5]
     assert mallit.laske_luokittelutyo(TID, "t2", A["TMID"]) == (1, 3)
     _paata(A, {1: False}, "t2")
-    assert _tila(db, "Mukana, KayttajaNimi")[1] == (0, None)
+    assert _tila(db, "Mukana, KayttajaNimi, LlmMukanaLkm")[1] == (1, "Liisa", 0)
 
 
 def test_kiista_ja_ihmisen_ratkaisu(db):
@@ -131,22 +131,19 @@ def test_metasuodatus_poistaa_llm_paatokset(db):
     assert 1 in _ehdokkaat(A) and 2 not in _ehdokkaat(A)
 
 
-@pytest.mark.parametrize("vertailu", [False, True])
-def test_metasuodatus_palauttaa_ihmisen_korjaaman_llm_jonoon(db, vertailu):
-    """Meta-suodatus ("Kaikki") nollaa myös ihmisen päätöksen: kurssi ajetaan uudelleen ja
-    mallien yksimielinen päätös tulee voimaan — kurssi ei jää pysyvästi odottamaan."""
+def test_metasuodatus_ei_koske_ihmisen_paatoksiin(db):
+    """Meta-suodatuksen uusinta ("Kaikki") säilyttää korjaukset, hyväksynnät ja mallien
+    päätökset niistä; muut kurssit palaavat LLM-jonoon."""
     from tietokanta import mallit
-    asetelmat = [A, B] if vertailu else [A]
-    if vertailu:
-        _lisaa_asetelma(db, B, 1)
-    for a in asetelmat:
-        _paata(a, {1: False})
+    _paata(A, {1: False, 2: True, 3: True})
     _korjaa(1, True)
-    mallit.aseta_luokitukset(TID, [(1, None, "meta: odottaa LLM-seulontaa")])
-    for a in asetelmat:
-        assert 1 in _ehdokkaat(a)
-        _paata(a, {1: False})
-    assert _tila(db, "Mukana, Luokitteluperuste")[1] == (0, "a1")
+    mallit.hyvaksy_luokitus(TID, 2, "Liisa", None)
+    ennen = _tila(db, "Mukana, KayttajaNimi, Luokitteluperuste, LlmLkm")
+    mallit.aseta_luokitukset(TID, [(1, None, "meta: odottaa LLM-seulontaa"), (2, False, "meta: taso"),
+                                   (3, None, "meta: odottaa LLM-seulontaa")])
+    jalkeen = _tila(db, "Mukana, KayttajaNimi, Luokitteluperuste, LlmLkm")
+    assert (jalkeen[1], jalkeen[2]) == (ennen[1], ennen[2]) and jalkeen[3][0] is None
+    assert _ehdokkaat(A) == [3, 4, 5]
 
 
 def test_testiajon_siirto_mallin_asetelmalle(db):

@@ -32,6 +32,7 @@ def aja(tutkimus: dict, edistyminen_cb=None, kohde: str = "uudet") -> tuple[int,
     kohde valitsee mitkä in-scope-kurssit (uudelleen)luokitellaan:
       "uudet"      — vain vielä luokittelemattomat (oletus)
       "kaikki"     — kaikki, korvaa myös LLM-päätökset (kaikkien asetelmien)
+                     mutta ei ihmisen korjaamia tai hyväksymiä
       "hylatyt"    — vain meta-hylätyt (esim. kun oppiaine lisätty rajaukseen)
       "hyvaksytyt" — vain meta-läpäisseet (esim. kun oppiaine poistettu rajauksesta)
     Palauttaa (läpäisseet, käsitelty).

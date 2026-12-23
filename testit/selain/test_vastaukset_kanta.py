@@ -213,3 +213,81 @@ def test_migraatio_029_tayttaa_asetelman(db):
     for _ in range(2):   # idempotentti
         _aja_migraatio(db, sql)
         assert _rivit(db, "KID, TMID, Malli") == [(1, None, None), (1, 502, "b"), (2, 501, "vanha/malli"), (3, 501, "")]
+
+
+def _lopulliset(tid=TID):
+    """{(KID, KysID): (Vastaus, Luokka, Pisteet, Lista)} kuten raportti ja WebUI ne näkevät."""
+    from tietokanta import mallit
+    tulos = {}
+    for v in mallit.hae_vastaukset(tid):
+        tulos.setdefault((v["KID"], v["KysID"]), (v["Vastaus"], v["Luokka"], v["Pisteet"], v["Lista"]))
+    return tulos
+
+
+@pytest.mark.parametrize("vertailu", [False, True])
+def test_kaikki_uudelleen_sailyttaa_ihmisen_tyon(db, vertailu):
+    """Koko ketju: kaikki merkitään, mallit päättävät ja vastaavat toisin, ihmisen työ pysyy."""
+    from tietokanta import mallit, uudelleenajo
+    asetelmat = [A, B] if vertailu else [A]
+    if vertailu:
+        _lisaa_asetelma(db, B, 1)
+    for a in asetelmat:
+        mallit.tallenna_llm_luokitukset(TID, a, [(kid, True, "p") for kid in (1, 2, 3)], "t1")
+        for kid in (1, 2, 3):
+            _vastaa(a, kid)
+    mallit.tallenna_hitl_korjaus(TID, 1, True, "p", "Liisa", "l@example.invalid")
+    mallit.hyvaksy_luokitus(TID, 2, "Liisa", None)
+    _korjaa(1, LUOKKA, luokka="y")
+    for kysid in (TEKSTI, LUOKKA, PISTEET, LISTA):
+        mallit.hyvaksy_vastaus(TID, 2, kysid, "Matti", None)
+    ennen, korjauksia = _lopulliset(), mallit.laske_hitl_vastaukset(TID)
+
+    assert uudelleenajo.laske_tulokset(TID) == (3 * len(asetelmat), 12 * len(asetelmat))
+    uudelleenajo.merkitse_kaikki(TID)
+    assert _lopulliset() == ennen                       # vanhat voimassa ajoon asti
+    for a in asetelmat:
+        ehdokkaat = {r["KID"] for r in mallit.hae_luokittelemattomat_kevyet(TID, "t1", a["TMID"])}
+        assert {2, 3} <= ehdokkaat and (1 in ehdokkaat) is vertailu
+        tilat = mallit.hae_vastaus_tiivisteet(TID, a if vertailu else None)
+        assert all(t["tiiviste"] is None for t in tilat.values())
+
+    for _ in range(2):                                  # toinenkaan ajo ei hävitä mitään
+        for a in asetelmat:
+            mallit.tallenna_llm_luokitukset(TID, a, [(kid, False, "uusi") for kid in (1, 2, 3)], "t1")
+            for kid in (1, 2, 3):
+                _vastaa(a, kid, luokka="uusi", pisteet=1, lista=("z",), teksti="uusi")
+    db.execute("SELECT KID, Mukana FROM Kurssiluokitus WHERE TID = %s AND KID <= 3 ORDER BY KID", (TID,))
+    assert db.fetchall() == [(1, 1), (2, 1), (3, 0)]
+    jalkeen = _lopulliset()
+    assert all(jalkeen[avain] == ennen[avain] for avain in [(1, LUOKKA)] + [(2, q) for q in (TEKSTI, LUOKKA, PISTEET, LISTA)])
+    assert jalkeen[1, TEKSTI][0] == jalkeen[3, TEKSTI][0] == "uusi"
+    assert mallit.laske_hitl_vastaukset(TID) == korjauksia      # säilytetty hyväksyntä ei ole korjaus
+    assert _rivit(db, "COUNT(*)", "KID = 2 AND Malli IS NOT NULL AND Luokka = 'uusi' GROUP BY KID, KysID, TMID") == [(1,)] * len(asetelmat)
+    # Oma korjaus korvaa säilytetyn hyväksynnän
+    mallit.tallenna_hitl_vastaus(TID, 2, LUOKKA, "k", "Matti", "m@example.invalid", luokka="korjattu")
+    assert _lopulliset()[2, LUOKKA][1] == "korjattu" and mallit.laske_hitl_vastaukset(TID) == korjauksia + 1
+
+
+def test_asetelman_poisto_ja_testiajon_siirto_sailyttavat_hyvaksytyn(db):
+    from tietokanta import mallit, testimallit
+    _lisaa_asetelma(db, B, 1)
+    for kid in (1, 2):
+        _vastaa(A, kid)
+        mallit.hyvaksy_vastaus(TID, kid, LUOKKA, "Liisa", None)
+    testimallit.aseta_testivastaus("ajo5", 5, TID, LUOKKA, 1, "v", "a", luokka="uusi", tiiviste="t1")
+    assert testimallit.siirra_testiajo_arviointi("ajo5") == 1
+    assert _rivit(db, "KID, Malli, Luokka", f"KysID = {LUOKKA} AND KID = 1") == [(1, None, "x"), (1, "a", "uusi")]
+    mallit.aseta_asetelmat(TID, [B])
+    assert _rivit(db, "KID, KayttajaNimi, Luokka") == [(1, "Liisa", "x"), (2, "Liisa", "x")]
+
+
+def test_sailytetty_hyvaksynta_nakyy_hyvaksyntana(db, kayttaja):
+    from tietokanta import mallit
+    _vastaa(A, 1)
+    mallit.hyvaksy_vastaus(TID, 1, TEKSTI, "Liisa", None)
+    _vastaa(A, 1, teksti="uusi vastaus")
+    _korjaa(2, TEKSTI)
+    s = kayttaja("/tutkimukset/arviotesti/arvioinnit", "#tutkimus-arvioinnit-sisalto tr.kurssi-rivi")
+    for kid, teksti in ((1, "👍 Hyväksynyt Liisa"), (2, "Korjannut Liisa")):
+        assert s.inner_text(f"tr.kurssi-rivi[data-kid='{kid}'] .arvio-korjaaja") == teksti
+    assert "uusi vastaus" in s.inner_text("tr.kurssi-rivi[data-kid='1']")   # mallin uusi vastaus rinnalla

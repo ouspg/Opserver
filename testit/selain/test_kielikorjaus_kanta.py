@@ -101,7 +101,7 @@ def test_vertailussa_merkitaan_kaikkien_mallien_paatokset(db):
     _luokittele(B, range(1, 7))
     _vanhenna(db)
     uudelleenajo.merkitse(TID, *kielikorjaus.etsi(TID))
-    assert _ehdokkaat(A) == _ehdokkaat(B) == [1, 4, 5]
+    assert _ehdokkaat(A) == _ehdokkaat(B) == [1, 2, 3, 4, 5]   # myös ihmisen ratkaisemat
 
 
 def test_arviointi_ajaa_merkityt_mukana_olevat(db):

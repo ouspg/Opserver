@@ -1,7 +1,7 @@
-"""LLM-tulosten merkitseminen uudelleen ajettaviksi, kun kurssin kuvausteksti on muuttunut
-mutta kehote ei (#141). Ihmisen päätöksiin, hyväksyntöihin ja vastauksiin ei kosketa."""
+"""LLM-tulosten merkitseminen uudelleen ajettaviksi, kun kehote ei ole muuttunut: kaikki
+(mallivertailu) tai kielikorjauksen muuttamat kurssit (#141). Ihmisen päätöksiin, hyväksyntöihin ja vastauksiin ei kosketa."""
 from tietokanta.yhteys import yhteys
-from tietokanta._yhteiset import _hae_sarake, _tutkimus_kurssi_scope
+from tietokanta._yhteiset import _hae_arvo, _hae_sarake, _tutkimus_kurssi_scope
 from tietokanta.llmluokitukset import _kid_ehto
 
 _ERA = 500  # kurssia per UPDATE
@@ -9,6 +9,24 @@ _ERA = 500  # kurssia per UPDATE
 # Kieliketju tuli käyttöön viimeistään samassa päivityksessä kuin tämä migraatio, joka myös
 # loi LlmLuokitus-rivit vanhoista päätöksistä. Sitä vanhempi tulos on voitu tehdä vanhalla tekstillä.
 _RAJAMIGRAATIO = "migraatio_028.sql"
+
+_VERTAILU = "(SELECT COUNT(*) FROM TutkimusMalli WHERE TID = %s) > 1"
+
+
+def laske_tulokset(tid: int) -> tuple[int, int]:
+    """(luokituksia, vastauksia): LLM-tulokset kaikkien asetelmien summana."""
+    return (int(_hae_arvo("SELECT COUNT(*) FROM LlmLuokitus WHERE TID = %s", (tid,))),
+            int(_hae_arvo("SELECT COUNT(*) FROM Vastaukset WHERE TID = %s AND Malli IS NOT NULL", (tid,))))
+
+
+def merkitse_kaikki(tid: int) -> None:
+    """Merkitsee tutkimuksen kaikkien asetelmien LLM-tulokset vanhentuneiksi, myös ihmisen
+    ratkaisemilta kursseilta. Tulokset jäävät voimaan seuraavaan ajoon asti. Tiivisteistä ja testiajoista: ks. merkitse."""
+    with yhteys() as yht:
+        with yht.cursor() as kursori:
+            for taulu, tyhja in (("Kurssiluokitus_testi", ""), ("Vastaukset_testi", None),
+                                 ("LlmLuokitus", ""), ("Vastaukset", None)):
+                kursori.execute(f"UPDATE {taulu} SET Kehotetiiviste = %s WHERE TID = %s", (tyhja, tid))
 
 
 def _raja():
@@ -19,24 +37,24 @@ def _raja():
 
 
 def _luokitukset_sql(tid: int, raja) -> tuple[str, str, list]:
-    """(taulut, ehto, parametrit): asetelmien vanhat päätökset kursseista, joita ihminen
-    ei ole ratkaissut eikä hyväksynyt."""
+    """(taulut, ehto, parametrit): asetelmien vanhat päätökset. Yhden mallin tutkimuksessa
+    ohitetaan ihmisen ratkaisemat; vertailussa mallit ajetaan niihinkin, päätös säilyy."""
     scope, sp = _tutkimus_kurssi_scope(tid)
     return ("""LlmLuokitus l JOIN Kurssi k ON k.KID = l.KID
                JOIN Kurssiluokitus kl ON kl.TID = l.TID AND kl.KID = l.KID""",
-            f"""l.TID = %s AND l.Aikaleima <= %s AND kl.KayttajaNimi IS NULL
-                AND NOT EXISTS (SELECT 1 FROM HitlKorjaus h WHERE h.TID = l.TID AND h.KID = l.KID)
+            f"""l.TID = %s AND l.Aikaleima <= %s AND ({_VERTAILU} OR (kl.KayttajaNimi IS NULL
+                AND NOT EXISTS (SELECT 1 FROM HitlKorjaus h WHERE h.TID = l.TID AND h.KID = l.KID)))
                 AND {scope}""",
-            [tid, raja, *sp])
+            [tid, raja, tid, *sp])
 
 
 def _vastaukset_sql(tid: int, raja) -> tuple[str, str, list]:
-    """Vanhat LLM-vastaukset, joita ihminen ei ole hyväksynyt eikä korjannut."""
+    """Vanhat LLM-vastaukset; ihmisen hyväksymät ja korjaamat vain vertailussa."""
     return ("""Vastaukset v LEFT JOIN Vastaukset ih
                  ON ih.KysID = v.KysID AND ih.KID = v.KID AND ih.Malli IS NULL""",
-            """v.TID = %s AND v.Aikaleima <= %s AND v.Malli IS NOT NULL
-               AND v.HyvaksyjaNimi IS NULL AND ih.VasID IS NULL""",
-            [tid, raja])
+            f"""v.TID = %s AND v.Aikaleima <= %s AND v.Malli IS NOT NULL
+               AND ({_VERTAILU} OR (v.HyvaksyjaNimi IS NULL AND ih.VasID IS NULL))""",
+            [tid, raja, tid])
 
 
 def hae_ehdokkaat(tid: int) -> tuple[set[int], set[int]]:

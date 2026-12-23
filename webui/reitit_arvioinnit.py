@@ -67,6 +67,7 @@ def api_tutkimus_arvioinnit(tutkimus: TutkimusSlugista, sivu: int = 0, koko: Opt
             "pisteet": h.get("Pisteet"),
             "lista": h.get("Lista"),
             "nimi": h.get("KayttajaNimi") or "",
+            "hyvaksynta": h.get("HyvaksyjaNimi") is not None,  # uudelleenajossa säilytetty 👍, ei korjaus
             "juurisyy": h.get("Juurisyy"),
             "aikaleima": str(h.get("Aikaleima") or ""),
         }

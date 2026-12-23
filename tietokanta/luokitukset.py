@@ -216,11 +216,23 @@ def aseta_luokitukset(tid: int, rivit: list[tuple], malli: str = "",
     """Muu kuin LLM:n päätös (meta-suodatus, luokittelu ilman valintakehotetta) monirivisellä
     upsertilla. rivit: (kid, mukana, perustelu). Korvaa kurssien LLM-päätökset, joten myös
     asetelmien raakapäätökset poistetaan — muuten LLM ei ajaisi kursseja uudelleen.
+    Ihmisen korjaamiin tai hyväksymiin kursseihin ei kosketa.
     LLM-päätökset: tallenna_llm_luokitukset."""
     if not rivit:
         return
     with yhteys() as yht:
         with yht.cursor() as kursori:
+            kursori.execute(
+                f"""SELECT kl.KID FROM Kurssiluokitus kl
+                    WHERE kl.TID = %s AND kl.KID IN ({','.join(['%s'] * len(rivit))}) AND kl.Mukana IS NOT NULL
+                      AND (kl.KayttajaNimi IS NOT NULL OR EXISTS
+                           (SELECT 1 FROM HitlKorjaus h WHERE h.TID = kl.TID AND h.KID = kl.KID))""",
+                (tid, *(kid for kid, _, _ in rivit)),
+            )
+            ihmisen = {kid for kid, in kursori.fetchall()}
+            rivit = [r for r in rivit if r[0] not in ihmisen]
+            if not rivit:
+                return
             kursori.execute(
                 f"DELETE FROM LlmLuokitus WHERE TID = %s AND KID IN ({','.join(['%s'] * len(rivit))})",
                 (tid, *(kid for kid, _, _ in rivit)),

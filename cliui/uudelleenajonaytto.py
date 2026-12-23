@@ -1,8 +1,31 @@
-"""Kielikorjauksen (#141) muuttamien kurssien merkitseminen uudelleen ajettaviksi."""
+"""LLM-tulosten merkitseminen uudelleen ajettaviksi: kaikki tai kielikorjauksen (#141) muuttamat."""
 from cliui.apurit import kirjoita_rivi, nayta_viesti, piirra_otsikko, valitse_listasta
 
 
-def merkitse_uudelleenajo(stdscr, tutkimus: dict) -> None:
+_MERKITTY = "Merkitty. Aja seuraavaksi LLM-luokittelu ja sen jälkeen LLM-arviointi."
+_SAILYY = "Ihmisen päätökset, hyväksynnät ja vastaukset säilyvät."
+
+
+def merkitse_kaikki(stdscr, tutkimus: dict) -> None:
+    from tietokanta import uudelleenajo
+    otsikko = f"Kaikki LLM-ajot uudelleen — {tutkimus['LuokittelunNimi']}"
+    luokituksia, vastauksia = uudelleenajo.laske_tulokset(tutkimus["TID"])
+    if valitse_listasta(
+            stdscr, otsikko, ["Merkitse kaikki uudelleen ajettaviksi (LLM-kuluja vasta ajossa)", "Peruuta"],
+            kiintea_otsikko=[
+                f"Uudelleen: {luokituksia} luokitusta ja {vastauksia} arviointivastausta (kaikki mallit).",
+                _SAILYY,
+                "Yhden mallin tutkimuksessa ihmisen korjaamia ei ajeta; vertailussa ajetaan nekin.",
+                "Nykyiset tulokset ovat voimassa, kunnes uusi ajo korvaa ne.",
+                "",
+            ]) != 0:
+        return
+    uudelleenajo.merkitse_kaikki(tutkimus["TID"])
+    piirra_otsikko(stdscr, otsikko)
+    nayta_viesti(stdscr, _MERKITTY, 3)
+
+
+def merkitse_kielikorjaus(stdscr, tutkimus: dict) -> None:
     from llm import kielikorjaus
     from tietokanta import uudelleenajo
     otsikko = f"Kielikorjauksen uudelleenajo — {tutkimus['LuokittelunNimi']}"
@@ -30,11 +53,11 @@ def merkitse_uudelleenajo(stdscr, tutkimus: dict) -> None:
             f"LLM sai vajaan kuvauksen {muuttuneet} kurssista (teksti vain ruotsiksi/englanniksi).",
             f"  Luokittelu uudelleen: {len(luokiteltavat)} kurssia",
             f"  Arviointi uudelleen:  {len(arvioitavat)} kurssia (niistä ajetaan mukaan otetut)",
-            "Ihmisen päätöksiä, hyväksyntöjä ja vastauksia ei muuteta eikä ajeta.",
+            _SAILYY,
             "",
         ])
     if valinta != 0:
         return
     uudelleenajo.merkitse(tutkimus["TID"], luokiteltavat, arvioitavat)
     piirra_otsikko(stdscr, otsikko)
-    nayta_viesti(stdscr, "Merkitty. Aja seuraavaksi LLM-luokittelu ja sen jälkeen LLM-arviointi.", 3)
+    nayta_viesti(stdscr, _MERKITTY, 3)

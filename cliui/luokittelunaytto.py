@@ -2,7 +2,7 @@
 from tietokanta import mallit
 from cliui.apurit import piirra_otsikko, nayta_viesti, valitse_listasta
 from cliui.valikot import toimintovalikko, valitse_tutkimus
-from cliui import kielikorjausnaytto, llmvaihe
+from cliui import llmvaihe, uudelleenajonaytto
 
 
 def _vaihe() -> llmvaihe.Vaihe:
@@ -36,7 +36,8 @@ def _luokittele(stdscr, tutkimus: dict) -> None:
         ("Muokkaa LLM-luokittelun asetuksia", lambda s, t: llmvaihe.muokkaa_asetukset(s, t, _vaihe())),
         ("Siirrä testiajo varsinaiseen aineistoon", lambda s, t: llmvaihe.siirra_testiajo(s, t, _vaihe())),
         ("Poista testiajo", lambda s, t: llmvaihe.poista_testiajo(s, t, _vaihe())),
-        ("Aja kielikorjauksen muuttamat kurssit uudelleen (#141)", kielikorjausnaytto.merkitse_uudelleenajo),
+        ("Aja kaikki LLM-ajot uudelleen", uudelleenajonaytto.merkitse_kaikki),
+        ("Aja kielikorjauksen muuttamat kurssit uudelleen (#141)", uudelleenajonaytto.merkitse_kielikorjaus),
         ("Näytä tilanne", _nayta_tilanne),
     ]
     toimintovalikko(stdscr, f"Luokittele — {tutkimus['LuokittelunNimi']}", toiminnot, tutkimus)
@@ -51,7 +52,7 @@ def _aja_meta(stdscr, tutkimus: dict) -> None:
         f"Meta-suodatus — {tutkimus['LuokittelunNimi']}",
         [
             "Uudet — vain vielä luokittelemattomat kurssit",
-            "Kaikki — luokittele kaikki uudelleen (poistaa myös kaikkien mallien LLM-päätökset)",
+            "Kaikki — luokittele kaikki uudelleen (poistaa LLM-päätökset, ihmisen päätökset säilyvät)",
             "Hylätyt — luokittele meta-hylätyt uudelleen (esim. lisätty oppiaine)",
             "Hyväksytyt — luokittele meta-läpäisseet uudelleen (esim. poistettu oppiaine)",
         ],

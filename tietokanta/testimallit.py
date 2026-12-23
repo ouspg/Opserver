@@ -9,6 +9,7 @@ from tietokanta._yhteiset import (
     _hae_kaikki, _hae_sarake, _suorita, _json, VASTAUS_PAIVITYS,
 )
 from tietokanta.llmluokitukset import tallenna_llm_luokitukset
+from tietokanta.vastaukset import sailyta_hyvaksytyt
 from tietokanta.malliasetelmat import hae_asetelmat
 
 
@@ -155,6 +156,9 @@ def siirra_testiajo_arviointi(ajo: str) -> int:
     asetelma = _testiajon_asetelma(ajot[0]["TID"], ajot[0]["Malli"])
     with yhteys() as yht:
         with yht.cursor() as kursori:
+            sailyta_hyvaksytyt(
+                kursori, "v.TMID = %s AND (v.KysID, v.KID) IN (SELECT KysID, KID FROM Vastaukset_testi WHERE Ajo = %s)",
+                (asetelma["TMID"], ajo))
             kursori.execute(
                 """INSERT INTO Vastaukset
                        (TID, KysID, KID, Vastaus, Malli, Pisteet, Luokka, Lista, Kehotetiiviste, TMID)

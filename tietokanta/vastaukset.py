@@ -12,6 +12,24 @@ def _vastattu_sql(v: str = "v") -> str:
             f" OR {v}.Pisteet IS NOT NULL OR {v}.Lista IS NOT NULL)")
 
 
+def sailyta_hyvaksytyt(kursori, ehto: str, params) -> None:
+    """Kopioi ihmisen hyväksymät (👍) LLM-vastaukset ihmisen riveiksi, ennen kuin LLM-rivit (alias v)
+    korvataan tai poistetaan: hyväksytty vastaus pysyy lopullisena, vaikka malli vastaisi nyt toisin.
+    HyvaksyjaNimi jää riville ja erottaa sen korjauksesta. Jos ihminen on jo korjannut vastauksen,
+    korjaus riittää. Raakana tallennettua JSONia ei kopioida (arviointi.korjaus korvaa sen)."""
+    kursori.execute(
+        f"""INSERT IGNORE INTO Vastaukset
+                (TID, KysID, KID, Vastaus, Pisteet, Luokka, Lista, KayttajaNimi, Sahkoposti,
+                 HyvaksyjaNimi, HyvaksyjaSahkoposti, Aikaleima)
+            SELECT v.TID, v.KysID, v.KID, v.Vastaus, v.Pisteet, v.Luokka, v.Lista, v.HyvaksyjaNimi,
+                   v.HyvaksyjaSahkoposti, v.HyvaksyjaNimi, v.HyvaksyjaSahkoposti, v.Aikaleima
+            FROM Vastaukset v
+            WHERE v.Malli IS NOT NULL AND v.HyvaksyjaNimi IS NOT NULL
+              AND LEFT(COALESCE(v.Vastaus, ''), 1) <> '{{' AND {ehto}
+              AND NOT EXISTS (SELECT 1 FROM Vastaukset h
+                              WHERE h.KysID = v.KysID AND h.KID = v.KID AND h.Malli IS NULL)""", params)
+
+
 def aseta_vastaukset(tid: int, rivit: list[tuple]) -> None:
     """LLM:n vastaukset yhdellä monirivisellä upsertilla.
     rivit: (kysid, kid, vastaus, malli, pisteet, luokka, lista, tiiviste, tmid).
@@ -20,8 +38,13 @@ def aseta_vastaukset(tid: int, rivit: list[tuple]) -> None:
     (kysymys, kurssi, malliasetelma), eli uudelleenajo päivittää saman rivin.
     Malli ei koskaan NULL: se erottaa LLM-rivin ihmisen korjauksesta.
     """
+    if not rivit:
+        return
     with yhteys() as yht:
         with yht.cursor() as kursori:
+            sailyta_hyvaksytyt(
+                kursori, f"(v.KysID, v.KID, v.TMID) IN ({','.join(['(%s,%s,%s)'] * len(rivit))})",
+                [arvo for r in rivit for arvo in (r[0], r[1], r[-1])])
             _lisaa_rivit(
                 kursori,
                 "INSERT INTO Vastaukset (TID, KysID, KID, Vastaus, Malli, Pisteet, Luokka, Lista, Kehotetiiviste, TMID)",
@@ -263,6 +286,7 @@ def tallenna_hitl_vastaus(tid: int, kid: int, kysid: int, vastaus: str,
                Vastaus = VALUES(Vastaus), Pisteet = VALUES(Pisteet),
                Luokka = VALUES(Luokka), Lista = VALUES(Lista),
                Sahkoposti = VALUES(Sahkoposti), Juurisyy = VALUES(Juurisyy),
+               HyvaksyjaNimi = NULL, HyvaksyjaSahkoposti = NULL,
                Aikaleima = CURRENT_TIMESTAMP""",
         (tid, kysid, kid, vastaus, pisteet, luokka, lista_json,
          nimi, sahkoposti, juurisyy),

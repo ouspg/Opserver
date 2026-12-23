@@ -169,7 +169,8 @@ class TestKysymykset:
         yht, kursori = mock_yhteys
         mallit.aseta_vastaukset(2, [(1, 7, "Perustelu", "m", 4.0, "korkea", ["a", "b"], "t1", 7),
                                     (1, 8, "x", "", None, None, None, None, 7)])
-        kursori.execute.assert_called_once()
+        assert kursori.execute.call_count == 2   # hyväksyttyjen säilytys + upsert
+        assert kursori.execute.call_args_list[0].args[1] == [1, 7, 7, 1, 8, 7]
         sql, params = kursori.execute.call_args[0]
         assert "INSERT INTO Vastaukset" in sql and sql.count("(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)") == 2
         assert params[:10] == [2, 1, 7, "Perustelu", "m", 4.0, "korkea", '["a", "b"]', "t1", 7]
