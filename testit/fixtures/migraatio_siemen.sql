@@ -6,7 +6,7 @@
 -- kantaan — skeemaa muuttava PR päivittää tämän uuteen skeemaan.
 INSERT INTO Korkeakoulu (KKID, KouluNimi, OpsOsoite, OpsTyyppi) VALUES (1, 'Testi-yo', 'https://example.invalid', 'Peppi');
 INSERT INTO Kurssi (KID, KKID, LahdeId, Koodi, KurssiNimi, Taso, Opetusvuosi) VALUES (1, 1, 'L1', 'T001', 'Testikurssi', 'perus', '2025-2026');
-INSERT INTO KurssiKuvaus (KID) VALUES (1);
+INSERT INTO KurssiKuvaus (KID, OpsKuvaus) VALUES (1, '{"groupId": "ryhma-1"}');
 INSERT INTO Tutkimus (TID, LuokittelunNimi, Luokittelukehote, Arviointikehote) VALUES (1, 'Testi', 'k', 'a');
 INSERT INTO TutkimusKorkeakoulu (TID, KKID) VALUES (1, 1);
 INSERT INTO Kysymykset (KysID, TID, Kysymys) VALUES (1, 1, 'Kysymys?');

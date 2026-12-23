@@ -35,7 +35,7 @@ def db(kantakursori):
               (A["TMID"], TID))
     k.executemany("INSERT INTO Kysymykset (KysID, TID, Kysymys) VALUES (%s, %s, 'q')", [(901, TID), (902, TID)])
     _luokittele(A, range(1, 7))
-    mallit.aseta_vastaukset(TID, [(q, kid, "llm", "a", None, None, None, "v1")
+    mallit.aseta_vastaukset(TID, [(q, kid, "llm", "a", None, None, None, "v1", A["TMID"])
                                   for q in (901, 902) for kid in range(1, 7)])
     mallit.tallenna_hitl_korjaus(TID, 2, False, "p", "Liisa", "l@example.invalid")
     mallit.hyvaksy_luokitus(TID, 3, "Liisa", None)
@@ -90,7 +90,7 @@ def test_vain_muuttuneet_ajetaan_ja_ihmisen_tyo_sailyy(db):
     assert db.fetchone() == (5,)
 
     _luokittele(A, luokiteltavat, mukana=False)
-    mallit.aseta_vastaukset(TID, [(902, kid, "uusi", "a", None, None, None, "v1") for kid in (1, 4, 5)])
+    mallit.aseta_vastaukset(TID, [(902, kid, "uusi", "a", None, None, None, "v1", A["TMID"]) for kid in (1, 4, 5)])
     assert _ehdokkaat(A) == [] and kielikorjaus.etsi(TID) == ([], [])
     assert _ihmisen_tyo(db) == ennen
 
@@ -109,9 +109,9 @@ def test_arviointi_ajaa_merkityt_mukana_olevat(db):
     tutkimus = next(t for t in mallit.hae_tutkimukset() if t["TID"] == TID)
     for kysid, tiiviste in llmarviointi._kysymystiivisteet(tutkimus).items():
         db.execute("UPDATE Vastaukset SET Kehotetiiviste = %s WHERE KysID = %s AND Malli IS NOT NULL", (tiiviste, kysid))
-    assert llmarviointi.laske_tyomaara(tutkimus) == (0, 0, 0)
+    assert llmarviointi.laske_tyomaara(llmarviointi._selvita_tyot(tutkimus)) == (0, 0, 0)
     uudelleenajo.merkitse(TID, *kielikorjaus.etsi(TID))
-    assert llmarviointi.laske_tyomaara(tutkimus) == (0, 0, 4)   # 1, 3, 4, 5; ihminen poisti 2:n
+    assert llmarviointi.laske_tyomaara(llmarviointi._selvita_tyot(tutkimus)) == (0, 0, 4)   # 1, 3, 4, 5; ihminen poisti 2:n
 
 
 def test_korjauksen_jalkeen_tehtya_ei_tarjota(db):

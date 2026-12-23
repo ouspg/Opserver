@@ -217,3 +217,18 @@ def hae_kurssit_idlla(kidit: list[int]) -> list[dict]:
         f"SELECT k.*, ku.OpsKuvaus FROM Kurssi k {_KUVAUS_JOIN} "
                     f"WHERE k.KID IN ({paikat})", tuple(kidit),
     )
+
+
+def hae_kurssinimet_ryhmille(ryhma_idt: set[str]) -> dict[str, str]:
+    """Sisun groupId → "koodi nimi" uusimmasta kannassa olevasta versiosta; puuttuvat jäävät pois.
+
+    Indeksoitu RyhmaId (migraatio 031): kuvausten läpikäynti veisi sekunteja joka LLM-erällä.
+    """
+    if not ryhma_idt:
+        return {}
+    rivit = _hae_kaikki(
+        f"""SELECT ku.RyhmaId, k.Koodi, k.KurssiNimi FROM KurssiKuvaus ku JOIN Kurssi k ON k.KID = ku.KID
+            WHERE ku.RyhmaId IN ({",".join(["%s"] * len(ryhma_idt))}) ORDER BY k.VuosiAlku, k.KID""",
+        tuple(ryhma_idt),
+    )
+    return {r["RyhmaId"]: f"{r['Koodi'] or ''} {r['KurssiNimi']}".strip() for r in rivit}

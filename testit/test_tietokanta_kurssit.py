@@ -87,6 +87,18 @@ class TestKurssi:
         sql = kursori.execute.call_args[0][0]
         assert "LEFT JOIN KurssiKuvaus" in sql and "OpsKuvaus" in sql
 
+    def test_hae_kurssinimet_ryhmille_uusin_versio_voittaa(self, mock_yhteys):
+        yht, kursori = mock_yhteys
+        kursori.description = [("RyhmaId",), ("Koodi",), ("KurssiNimi",)]
+        kursori.fetchall.return_value = [("g1", "T1", "Vanha"), ("g1", "T1", "Uusi"), ("g2", None, "Koodeton")]
+        assert mallit.hae_kurssinimet_ryhmille({"g1", "g2", "g3"}) == {"g1": "T1 Uusi", "g2": "Koodeton"}
+        kursori.execute.assert_called_once()
+
+    def test_hae_kurssinimet_ryhmille_tyhjalla_ei_kysele(self, mock_yhteys):
+        yht, kursori = mock_yhteys
+        assert mallit.hae_kurssinimet_ryhmille(set()) == {}
+        kursori.execute.assert_not_called()
+
     def test_hae_valitut_kurssit_kuvauksin_tai_ilman(self, mock_yhteys):
         """LLM-arviointi tarvitsee kuvaukset; WebUI:n listat eivät (kuvaus vain kurssimodaalissa)."""
         yht, kursori = mock_yhteys

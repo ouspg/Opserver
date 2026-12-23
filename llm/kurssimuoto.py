@@ -24,6 +24,13 @@ _SUORITUS_TYYPPI = {
 }
 
 
+# Sisun muodolliset (linkitetyt) esitiedot (kenttä → otsikon alku).
+_SISU_ESITIETOLINKIT = [
+    ("compulsoryFormalPrerequisites", "Pakolliset"),
+    ("recommendedFormalPrerequisites", "Suositellut"),
+]
+
+
 SISU_KIELET = ("fi", "sv", "en")
 PEPPI_KIELET = ("valueFi", "valueSv", "valueEn")
 
@@ -88,10 +95,50 @@ def _sisu_suoritustavat(data: dict) -> str:
     return "\n".join(tulos)
 
 
-def _sisu_kuvaus(data: dict) -> str:
+def esitietojen_ryhma_idt(kurssit: list[dict]) -> set[str]:
+    """Kurssien muodollisten esitietojen groupId:t (nimet: mallit.hae_kurssinimet_ryhmille)."""
+    return {
+        esitieto["courseUnitGroupId"]
+        for kurssi in kurssit if (data := _ops_objekti(kurssi.get("OpsKuvaus")))
+        for kentta, _ in _SISU_ESITIETOLINKIT
+        for ryhma in data.get(kentta) or []
+        for esitieto in ryhma.get("prerequisites") or [] if esitieto.get("courseUnitGroupId")
+    }
+
+
+def _linkitetyt_esitiedot(data: dict, kurssinimet: dict[str, str]) -> str:
+    osat = []
+    for kentta, alku in _SISU_ESITIETOLINKIT:
+        ryhmat = [r["prerequisites"] for r in data.get(kentta) or [] if r.get("prerequisites")]
+        if not ryhmat:
+            continue
+        monta = len(ryhmat) > 1
+        osat.append(f"{alku} esitietokurssit{' (yksi vaihtoehdoista riittää)' if monta else ''}:")
+        for nro, ryhma in enumerate(ryhmat, 1):
+            if monta:
+                osat.append(f"Vaihtoehto {nro}:")
+            for esitieto in ryhma:
+                tunnus = esitieto.get("courseUnitGroupId")
+                nimi = kurssinimet.get(tunnus) or f"nimi ei tiedossa ({tunnus or esitieto.get('type')})"
+                osat.append(f"- {nimi}")
+    return "\n".join(osat)
+
+
+def linkitetyt_esitiedot(ops_kuvaus: str | None, kurssinimet: dict[str, str]) -> str:
+    """Sisun muodolliset esitiedot riveinä "- koodi nimi" (LLM-kehote ja WebUI:n kurssimodaali).
+
+    Sisussa ryhmän sisällä vaaditaan kaikki kurssit, ja ryhmät ovat keskenään vaihtoehtoja.
+    Kannasta puuttuva kurssi näytetään nimettömänä: muodollinen esitieto on silti olemassa.
+    """
+    return _linkitetyt_esitiedot(_ops_objekti(ops_kuvaus) or {}, kurssinimet)
+
+
+def _sisu_kuvaus(data: dict, kurssinimet: dict[str, str]) -> str:
     osat = []
     for avain, otsikko in _SISU_KENTAT:
         teksti = _monikielinen_teksti(data.get(avain))
+        if avain == "prerequisites":
+            teksti = "\n".join(filter(None, [teksti, _linkitetyt_esitiedot(data, kurssinimet)]))
         if teksti:
             osat.append(f"{otsikko}: {teksti}")
     suoritustavat = _sisu_suoritustavat(data)
@@ -100,27 +147,34 @@ def _sisu_kuvaus(data: dict) -> str:
     return "\n".join(osat)
 
 
-def kuvaus_tekstina(ops_kuvaus: str | None) -> str:
+def _ops_objekti(ops_kuvaus: str | None) -> dict | None:
+    """OpsKuvaus-JSON objektina; None, jos kuvaus on tyhjä tai pelkkää tekstiä."""
+    try:
+        data = json.loads(ops_kuvaus or "")
+    except (ValueError, TypeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def kuvaus_tekstina(ops_kuvaus: str | None, kurssinimet: dict[str, str] | None = None) -> str:
     """Muuntaa Peppi- tai Sisu-OpsKuvaus-JSONin luettavaksi tekstiksi.
 
     Peppi: contentList-rakenne. Sisu (KORI): course-unit -objektin tekstikentät
     (tweetText/outcomes/content/prerequisites/additional). Ilman Sisu-haaraa
     Sisu-kurssit päätyisivät LLM:lle ilman kuvausta.
+    kurssinimet: groupId → "koodi nimi" linkitetyille esitiedoille.
     """
     if not ops_kuvaus:
         return ""
-    try:
-        data = json.loads(ops_kuvaus)
-    except (ValueError, TypeError):
-        return str(ops_kuvaus)
-    if not isinstance(data, dict):
+    data = _ops_objekti(ops_kuvaus)
+    if data is None:
         return str(ops_kuvaus)
     if "contentList" in data:
         return _peppi_kuvaus(data)
-    return _sisu_kuvaus(data)
+    return _sisu_kuvaus(data, kurssinimet or {})
 
 
-def kurssi_json_promptiin(kurssi: dict) -> dict:
+def kurssi_json_promptiin(kurssi: dict, kurssinimet: dict[str, str] | None = None) -> dict:
     """Rakentaa kurssin tiiviin JSON-esityksen LLM-kehotteeseen (täysi kuvaus)."""
     return {
         "id": kurssi["KID"],
@@ -129,7 +183,7 @@ def kurssi_json_promptiin(kurssi: dict) -> dict:
         "taso": kurssi.get("Taso") or "",
         "oppiaine": kurssi.get("Oppiaine") or "",
         "opintopisteet": kurssi.get("Opintopisteet") or "",
-        "kuvaus": kuvaus_tekstina(kurssi.get("OpsKuvaus")),
+        "kuvaus": kuvaus_tekstina(kurssi.get("OpsKuvaus"), kurssinimet),
     }
 
 
