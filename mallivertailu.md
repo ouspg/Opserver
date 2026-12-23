@@ -151,7 +151,8 @@ ALTER TABLE Kurssiluokitus
   tai **`Mukana = NULL`, jos asetelmat ovat eri mieltä** (kiista odottaa ihmistä, ks. luku 4).
 - **Hyväksyntä (peukku) on vertailussa ihmisen päätös** siinä missä korjauskin: toinen malli ei tee
   hyväksytystä kurssista kiistaa eikä nollaa hyväksyntää.
-- Meta-suodatuksen uudelleenajo ("Kaikki") poistaa kurssien LLM-päätökset kaikilta asetelmilta.
+- Meta-suodatuksen uudelleenajo ("Kaikki") poistaa kurssien LLM-päätökset kaikilta asetelmilta ja
+  nollaa myös ihmisen päätöksen: kurssi ajetaan uudelleen, ja uusi päätös tulee voimaan.
 - **Backfill** (migraatio): nykyiset LLM-päätökset kopioidaan tauluun `LlmLuokitus`
   alkuperäisellä tekoälytilalla, eli ensimmäisen `HitlKorjaus`-rivin käänteisellä, jos sellainen on.
   Meta-hylkäyksiä (`meta:`-peruste) ei kopioida, koska ne eivät ole LLM-päätöksiä eivätkä kuulu vertailuun.
@@ -219,14 +220,17 @@ Tutkimuksen tilanne (CLIUI) ja raportin suppilo näyttävät kiistat omana rivin
 - Kiistanalainen kurssi näkyy **sekä Mukana- että Hylätty-listassa**. Listaehdon
   `tila=mukana` muoto on `Mukana = 1 OR kiistanalainen`, ja sama koskee hylättyjä.
   Paikannus ja määrät (`luokitusNakyma`, `hae_tutkimuksen_tilamaarat`) jakavat saman lausekkeen.
-- Rivi on omalla värillään (CSS-muuttuja) ja siinä on merkki **"LLM 3/7"** (mukaan ottaneet / kaikki).
+- Rivi on omalla värillään (`.kiista`) ja siinä on merkki **"LLM 3/7"** (mukaan ottaneet / kaikki).
+  Merkki korvaa LLM-pylpyrän kaikilla riveillä, joilla on usean mallin päätös, myös ratkaistuilla.
 - Merkin klikkaus avaa katselumodaalin (`naytaKatselumodaali` + ankkuri `data-lomake`).
   Modaalissa näkyy taulukko: malli, mukaan/pois, perustelu. Läsnäolo toimii ilmaiseksi samoilla palikoilla.
 - Päätös tehdään olemassa olevalla HITL-korjauksella (`/hitl`, `tallenna_hitl_korjaus`).
-  Kiistan ratkaisussa valitaan aina mukaan tai pois, eikä nykyistä tilaa ole, koska se on NULL.
+  Kiistanalaisella rivillä on yksi nappi **Ratkaise**. Lomake näyttää mallien päätökset, ja päätös
+  (mukaan tai pois) valitaan jaetussa kentässä, joten samaa kiistaa ratkovat näkevät saman valinnan.
   Päätös tallentuu historiaan, ja kiista poistuu. Kirjoitus on idempotentti kuten nyt.
-- Uusi suodatin: **Kiistanalaiset (N)** tilanapeissa.
-- Mobiili: merkki kulkee `mobiiliTiedotSolu`-sarakkeessa.
+- Uusi suodatin: **Kiistanalaiset (N)** tilanapeissa (`/kurssit-kiistanalaiset`). Nappi näkyy vain,
+  kun näkymässä on kiistoja, joten yhden mallin tutkimus näyttää samalta kuin ennen.
+- Mobiili: merkki ja Ratkaise-nappi ovat Perustelu-sarakkeessa kuten muutkin pylpyrät ja napit.
 
 **Eteneminen estetty:** jos tutkimuksessa on kiistanalaisia kursseja, CLIUI ei suostu
 ajamaan arviointia. Se näyttää esimerkiksi "12 kiistanalaista valintaa odottaa HITL-päätöstä —
@@ -374,9 +378,7 @@ Jokainen skeemaa muuttava PR päivittää `alustus.sql`:n (tai squashin), `tavoi
 1. **Tutkimuskohtaiset mallit + LlmKutsu**: `TutkimusMalli`, `kysy(malli=…)`, CLIUI-mallivalinta, backfill.
    Yhden mallin tutkimus toimii täsmälleen ennallaan, ja olemassa olevat testit menevät läpi.
 2. **Luokittelu per malli** (toteutettu, migraatio 028): `LlmLuokitus`, koostus, `AiMukana`, eteneminen estetty.
-   Kiistat näkyvät WebUI:ssa vaiheeseen 3 asti Odottaa-listassa, jossa ei ole HITL-painikkeita: niitä ei voi
-   vielä ratkaista, joten toista mallia ei kannata lisätä tuotantotutkimukseen ennen vaihetta 3.
-3. **WebUI: kiistanalaiset kurssit** (LLM k/N, modaali, suodatin, molemmat listat).
+3. **WebUI: kiistanalaiset kurssit** (toteutettu; LLM k/N, modaali, suodatin, molemmat listat).
 4. **Arviointi per malli**: `Vastaukset`-avain, vastaustason kiistat, sivukohtainen haku.
 5. **WebUI: rinnakkaiset vastaukset + peukut + valitse oikeaksi.**
 6. **Arvioinnin arviointi** (CLIUI, täsmäys + tuomari + kalibrointi).

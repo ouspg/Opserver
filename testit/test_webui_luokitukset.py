@@ -27,6 +27,14 @@ def test_ai_mukana_tulee_mallien_paatoksista():
     assert _ai_mukana({"Mukana": None}, []) is None
 
 
+def test_api_mallien_paatokset():
+    rivit = [{"Nimi": "a", "Malli": "a", "Mukana": 1, "Luokitteluperuste": "p"}]
+    with patch("tietokanta.mallit.hae_tutkimus_slugilla", return_value=TUTKIMUS), \
+         patch("tietokanta.mallit.hae_mallien_paatokset", return_value=rivit) as mock:
+        assert asiakas.get("/api/tutkimukset/kyber-2025/kurssit/7/mallit").json() == rivit
+    mock.assert_called_once_with(1, 7)
+
+
 def test_api_hitl_korjaus_tallentaa():
     with patch("tietokanta.mallit.hae_tutkimus_slugilla", return_value=TUTKIMUS), \
          patch("tietokanta.mallit.tallenna_hitl_korjaus") as mock_tallenna:

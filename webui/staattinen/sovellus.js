@@ -12,7 +12,8 @@ window.addEventListener("popstate", renderoi);
 
 // Valittujen kurssien tilat ovat omia sivujaan (/tutkimukset/<slug>/kurssit-valittu …),
 // jotta suodatinnäkymät ja läsnäolo koskevat vain yhtä tilaa eikä muita ladata turhaan.
-const KURSSIT_TILAT = { "kurssit-valittu": "mukana", "kurssit-odottaa": "odottaa", "kurssit-hylatty": "hylätty" };
+const KURSSIT_TILAT = { "kurssit-valittu": "mukana", "kurssit-odottaa": "odottaa", "kurssit-hylatty": "hylätty",
+  "kurssit-kiistanalaiset": "kiistanalaiset" };
 
 function jaaPolku() {
   const osat = location.pathname.replace(/^\//, "").split("/").filter(Boolean);
@@ -63,7 +64,7 @@ async function renderoi() {
 // --- Yhteistyö: oma tekeminen ja siirtyminen toisen käyttäjän luo (yhteistyo.js) ---
 
 const SIVU_NIMI = { korkeakoulut: "Korkeakoulut", kurssit: "Kurssit", tutkimukset: "Tutkimukset" };
-const TILA_KUVAUS = { mukana: "valittuja", odottaa: "odottavia", "hylätty": "hylättyjä" };
+const TILA_KUVAUS = { mukana: "valittuja", odottaa: "odottavia", "hylätty": "hylättyjä", kiistanalaiset: "kiistanalaisia" };
 
 // Mitä käyttäjä tekee, kun modaalia ei ole auki (yläpalkin pallurassa muilla).
 window.omaSivuKuvaus = () => {

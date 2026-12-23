@@ -126,7 +126,7 @@ function paivitaNavIndikaattorit() {
   const napit = [...tnav.querySelectorAll("button[data-tutkimus-alasivu]")]
     .map((n) => [`alasivu:${n.dataset.tutkimusAlasivu}`, n]);
   if (tilatNakyvissa) {
-    napit.push(...[...tnav.querySelectorAll(".tila-nappi-nav")].map((n) => [`alasivu:${n.dataset.alasivu}`, n]));
+    napit.push(...[...tnav.querySelectorAll(".tila-nappi-nav:not(.piilotettu)")].map((n) => [`alasivu:${n.dataset.alasivu}`, n]));
   }
   piirraNavPallurat(tsailyo, slug ? napit : [], (k) => tutkimusNavAvain(k, slug, tilatNakyvissa),
                     tutkimusindikaattorit);

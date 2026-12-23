@@ -110,10 +110,6 @@ LUOKITUS_PAIVITYS = """ON DUPLICATE KEY UPDATE Mukana = VALUES(Mukana),
     KayttajaNimi = NULL, Sahkoposti = NULL, LlmMukanaLkm = NULL, LlmLkm = NULL"""
 
 
-# Tila-välilehden ehto Kurssiluokitus.Mukana-arvosta.
-_TILA_EHTO = {"mukana": "kl.Mukana = 1", "odottaa": "kl.Mukana IS NULL", "hylätty": "kl.Mukana = 0"}
-
-
 def _kurssi_suodatin_sql(kkid: int | None, taso: str | None,
                          hakusana: str | None) -> tuple[str, list]:
     """Yhteinen suodatin (yliopisto/taso/hakusana) Kurssi-alias k:lle. Hakusana
@@ -167,6 +163,16 @@ def kiistanalainen_sql(kl: str = "kl") -> str:
     Ihmisen päätös asettaa Mukana-arvon, joten HitlKorjaus-tauluun ei tarvitse liittyä."""
     return (f"COALESCE({kl}.Mukana IS NULL AND {kl}.LlmMukanaLkm > 0 "
             f"AND {kl}.LlmMukanaLkm < {kl}.LlmLkm, 0)")
+
+
+# Tila-välilehden ehto. Kiistanalainen kurssi näkyy sekä mukana- että hylätty-listassa
+# (ja omassaan) kunnes ihminen ratkaisee sen, mutta ei odota LLM:ää.
+_TILA_EHTO = {
+    "mukana": f"(kl.Mukana = 1 OR {kiistanalainen_sql()})",
+    "odottaa": f"(kl.Mukana IS NULL AND NOT {kiistanalainen_sql()})",
+    "hylätty": f"(kl.Mukana = 0 OR {kiistanalainen_sql()})",
+    "kiistanalaiset": kiistanalainen_sql(),
+}
 
 
 def luokitus_suppilo_sql(kl: str = "kl") -> str:

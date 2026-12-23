@@ -1,7 +1,7 @@
 """LLM-luokitukset malliasetelmittain (LlmLuokitus) ja niiden koostaminen lopulliseksi
 päätökseksi Kurssiluokitus-tauluun (migraatio_028, mallivertailu.md vaihe 2)."""
 from tietokanta.yhteys import yhteys
-from tietokanta._yhteiset import _hae_arvo, _lisaa_rivit, _tutkimus_kurssi_scope, kiistanalainen_sql
+from tietokanta._yhteiset import _hae_arvo, _hae_kaikki, _lisaa_rivit, _tutkimus_kurssi_scope, kiistanalainen_sql
 
 
 def _kid_ehto(sarake: str, kidit: list[int] | None) -> tuple[str, list[int]]:
@@ -17,7 +17,8 @@ def koosta_luokitukset(kursori, tid: int, kidit: list[int] | None = None) -> Non
 
     Yksimielinen päätös → Mukana 1/0, erimielisyys → NULL (kiistanalainen, odottaa ihmistä).
     Peruste, malli ja tiiviste tulevat ensisijaisimmalta vastanneelta asetelmalta.
-    Ihmisen ratkaisemista (HITL-korjaus tai hyväksyntä) päivittyvät vain lukumäärät.
+    Ihmisen ratkaisemista (HITL-korjaus tai hyväksyntä) päivittyvät vain lukumäärät. Korjaus ei
+    ole enää voimassa, jos meta-suodatuksen uusinta on nollannut päätöksen (Mukana IS NULL).
     Kun kurssille ei ole enää yhtään LLM-päätöstä (asetelma poistettu), vain lukumäärät
     nollautuvat ja edellinen lopputulos jää voimaan seuraavaan ajoon asti."""
     l_ehto, l_params = _kid_ehto("l.KID", kidit)
@@ -33,7 +34,9 @@ def koosta_luokitukset(kursori, tid: int, kidit: list[int] | None = None) -> Non
                 FROM LlmLuokitus l JOIN TutkimusMalli tm ON tm.TMID = l.TMID
                 WHERE l.TID = %s{l_ehto}
             ) s ON s.KID = kl.KID AND s.Nro = 1
-            LEFT JOIN (SELECT DISTINCT KID FROM HitlKorjaus WHERE TID = %s) h ON h.KID = kl.KID
+            LEFT JOIN (SELECT DISTINCT hk.KID FROM HitlKorjaus hk
+                       JOIN Kurssiluokitus p ON p.TID = hk.TID AND p.KID = hk.KID
+                       WHERE hk.TID = %s AND p.Mukana IS NOT NULL) h ON h.KID = kl.KID
             SET kl.LlmLkm = s.Lkm, kl.LlmMukanaLkm = s.MukanaLkm,
                 kl.Mukana = IF({pidetaan}, kl.Mukana,
                                CASE s.MukanaLkm WHEN s.Lkm THEN 1 WHEN 0 THEN 0 ELSE NULL END),
@@ -76,6 +79,17 @@ def tallenna_llm_luokitukset(tid: int, asetelma: dict, rivit: list[tuple],
                 (tid, *kid_params, tid),
             )
             koosta_luokitukset(kursori, tid, kidit)
+
+
+def hae_mallien_paatokset(tid: int, kid: int) -> list[dict]:
+    """Yhden kurssin päätökset asetelmittain, ensisijainen ensin. Malli = rivin todellinen
+    malli (vanhalla rivillä voi poiketa asetelmasta, jonka nimi on Nimi)."""
+    return _hae_kaikki(
+        """SELECT tm.Nimi, l.Malli, l.Mukana, l.Luokitteluperuste
+           FROM LlmLuokitus l JOIN TutkimusMalli tm ON tm.TMID = l.TMID
+           WHERE l.TID = %s AND l.KID = %s ORDER BY tm.Jarjestys, tm.TMID""",
+        (tid, kid),
+    )
 
 
 def laske_kiistanalaiset(tid: int) -> int:
