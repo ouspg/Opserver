@@ -129,7 +129,7 @@ def hae_tutkimuksen_tilamaarat(tid: int, kkid: int | None = None, taso: str | No
 # Sallitut järjestyssarakkeet (WebUI ▲▼-napit) — valkolista suojaa SQL-injektiolta.
 _LUOKITUS_JARJESTYS = {
     "nimi": "k.KurssiNimi", "koodi": "k.Koodi", "taso": "k.Taso",
-    "oppiaine": "k.Oppiaine", "op": "k.Opintopisteet",
+    "oppiaine": "k.Oppiaine", "op": "k.Opintopisteet + 0",  # merkkijonon alkuluku: "3–5" → 3
 }
 
 

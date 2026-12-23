@@ -9,7 +9,7 @@ import requests
 
 from tietokanta import mallit
 from llm.kurssimuoto import PEPPI_KIELET, kieliketju
-from tiedonhaku.opslukija import OpsLukija
+from tiedonhaku.opslukija import OpsLukija, laajuusvali
 
 # Kursseja per tietokantakierros. Keskeytys menettää enintään tämän verran jo
 # haettuja kursseja; uudelleenajo jatkaa (tallennetut ohitetaan).
@@ -186,6 +186,9 @@ class PeppiLukija(OpsLukija):
             for osio in data.get("contentList", [])
         }
         credits = data.get("credits")
+        pienin, suurin = data.get("minCredits") or 0, data.get("maxCredits") or 0
+        if 0 < pienin < suurin:
+            credits = laajuusvali(pienin, suurin)
         return {
             "kurssi_nimi": _fi(data.get("name"))[:255],
             "koodi": data.get("code"),

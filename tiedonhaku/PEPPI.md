@@ -78,7 +78,7 @@ ennen `/api/course/{id}` -kutsuja (säästää pyyntöjä ja on idempotenttia).
 | Kurssi-sarake   | Lähde Peppi-rajapinnasta                                        |
 |-----------------|----------------------------------------------------------------|
 | `KurssiNimi`    | `course.name.valueFi` (fallback `valueEn`)                      |
-| `Opintopisteet` | `course.credits` (tai `minCredits`/`maxCredits`)               |
+| `Opintopisteet` | `course.credits`; vaihteluväli "3–5", jos `minCredits` < `maxCredits` |
 | `OpsKuvaus`     | `contentList` koottuna tekstiksi                                |
 | `Oppiaine`      | johdettava ohjelmasta/EDUCATIONista tai kurssikoodin prefiksistä |
 | `Taso`          | ei suoraan rajapinnassa — ks. avoin kysymys alla               |

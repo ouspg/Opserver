@@ -150,8 +150,9 @@ class TestKurssiJsonPromptiin:
             {"title": {"valueFi": "Sisältö"}, "content": {"valueFi": pitka}},
         ]})
         kurssi = {"KID": 42, "KurssiNimi": "Kyberturvallisuus", "Koodi": "TIE101",
-                  "Taso": "perus", "Oppiaine": "Tietotekniikka", "OpsKuvaus": ops}
+                  "Taso": "perus", "Oppiaine": "Tietotekniikka", "Opintopisteet": "3–5", "OpsKuvaus": ops}
         tulos = kurssimuoto.kurssi_json_promptiin(kurssi)
+        assert tulos["opintopisteet"] == "3–5"
         assert tulos["id"] == 42
         assert tulos["nimi"] == "Kyberturvallisuus"
         assert tulos["koodi"] == "TIE101"
@@ -165,6 +166,7 @@ class TestKurssiJsonPromptiin:
         assert tulos["koodi"] == ""
         assert tulos["taso"] == ""
         assert tulos["oppiaine"] == ""
+        assert tulos["opintopisteet"] == ""
         assert tulos["kuvaus"] == ""
 
 
