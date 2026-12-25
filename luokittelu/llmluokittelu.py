@@ -49,30 +49,33 @@ def laske_tiiviste(tutkimus: dict) -> str:
     return tiiviste.luokittelu(tutkimus["Luokittelukehote"], _lue_jarjestelmakehote())
 
 
-def ajettavat_asetelmat(tutkimus: dict) -> list[dict | None]:
+def ajettavat_asetelmat(tutkimus: dict, vertailu: bool = False) -> list[dict | None]:
     """Asetelmat, joilla luokittelu ajetaan. [None] = tyhjä valintakehote: meta-luokittelu
-    hyväksyy kaikki meta-läpäisseet ilman LLM:ää."""
+    hyväksyy kaikki meta-läpäisseet ilman LLM:ää. vertailu: vain vertailuun tarkoitetut."""
     if not (tutkimus["Luokittelukehote"] or "").strip():
+        if vertailu:
+            raise EnvironmentError("Tutkimuksella ei ole valintakehotetta — malleilla ei ole mitä verrata.")
         return [None]
-    return mallit.vaadi_asetelmat(tutkimus["TID"])
+    return mallit.vaadi_asetelmat(tutkimus["TID"], vertailu)
 
 
-def laske_tyo(tutkimus: dict, tiiviste: str) -> tuple[int, int]:
+def laske_tyo(tutkimus: dict, tiiviste: str, vertailu: bool = False) -> tuple[int, int]:
     """(uudet, uudelleen) ajettavat luokittelut kaikkien asetelmien summana."""
     maarat = [mallit.laske_luokittelutyo(tutkimus["TID"], tiiviste, a and a["TMID"])
-              for a in ajettavat_asetelmat(tutkimus)]
+              for a in ajettavat_asetelmat(tutkimus, vertailu)]
     return sum(u for u, _ in maarat), sum(v for _, v in maarat)
 
 
-def aja(tutkimus: dict, edistyminen_cb=None, asetelma_cb=None) -> tuple[int, int, int]:
+def aja(tutkimus: dict, edistyminen_cb=None, asetelma_cb=None, vertailu: bool = False) -> tuple[int, int, int]:
     """Luokittelee meta-suodatuksen läpäisseet kurssit LLM:llä, malliasetelma kerrallaan.
 
     Palauttaa (mukana, hylätty, luokittelematta) asetelmien päätösten summana.
     asetelma_cb(asetelma, nro, lkm) kutsutaan ennen kunkin asetelman ajoa.
+    vertailu=True: ajetaan vain vertailuun tarkoitetut asetelmat. Tutkimuksen päätökset eivät muutu.
     Muut: ks. _aja_asetelma.
     """
     tid = tutkimus["TID"]
-    asetelmat = ajettavat_asetelmat(tutkimus)
+    asetelmat = ajettavat_asetelmat(tutkimus, vertailu)
     if asetelmat == [None]:
         # (Meta-hylätyt eivät ole ehdokkaita.)
         tiiv = laske_tiiviste(tutkimus)
@@ -170,7 +173,10 @@ def _aja_asetelma(tutkimus: dict, asetelma: dict, edistyminen_cb) -> tuple[int, 
                     menetetyt_erat += 1
                     menetetyt_kurssit += len(erä)
                 tulokset = kurssimuoto.siivoa_tulokset(tulokset, {k["KID"] for k in erä})
-                rivit = [(t["id"], bool(t.get("mukana")), t.get("perustelu", "")) for t in tulokset]
+                # Puuttuva tai väärin kirjoitettu avain (nähty: "mukina") ei ole hylkäys vaan
+                # vastaamatta jättö → kurssi tulee uudelleen seuraavalla passilla.
+                rivit = [(t["id"], t["mukana"], t.get("perustelu", "")) for t in tulokset
+                         if isinstance(t.get("mukana"), bool)]
                 mallit.tallenna_llm_luokitukset(tid, asetelma, rivit, tiiviste=tiiv)
                 saadut = {kid for kid, _, _ in rivit}
                 mukaan_nyt = sum(1 for _, m, _ in rivit if m)

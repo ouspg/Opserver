@@ -164,12 +164,13 @@ def _tarvitsee_ajon(tila: dict | None, nyky_tiiviste: str) -> bool:
     return tila["tiiviste"] != nyky_tiiviste
 
 
-def _selvita_tyot(tutkimus: dict) -> list[dict]:
+def _selvita_tyot(tutkimus: dict, vertailu: bool = False) -> list[dict]:
     """Selvittää malliasetelmittain (ensisijainen ensin), mitkä kysymykset kullekin
     mukana-kurssille tarvitsevat (uudelleen)arvioinnin. [] = ei kysymyksiä.
 
     Vain muuttunut tai puuttuva (kurssi, kysymys) -pari otetaan työn alle —
     samalla kehotteella jo arvioituja ei kysytä LLM:ltä uudelleen.
+    vertailu=True: vain vertailuun tarkoitetut asetelmat, myös ihmisen korjaamiin pareihin.
     """
     tid = tutkimus["TID"]
     arviointikehote = tutkimus["Arviointikehote"]
@@ -177,7 +178,7 @@ def _selvita_tyot(tutkimus: dict) -> list[dict]:
     if not kysymykset:
         return []
 
-    asetelmat = mallit.vaadi_asetelmat(tid)
+    asetelmat = mallit.vaadi_asetelmat(tid, vertailu)
     jarjestelma = _lue_jarjestelmakehote()
     kys_tiiviste = tiiviste.kysymystiivisteet(arviointikehote, jarjestelma, kysymykset)
     # Ilman kuvauksia: työmäärä lasketaan KID:istä; kuvaukset haetaan erä kerrallaan.
@@ -186,7 +187,7 @@ def _selvita_tyot(tutkimus: dict) -> list[dict]:
 
     tyot = []
     for asetelma in asetelmat:
-        olemassa = mallit.hae_vastaus_tiivisteet(tid, asetelma if len(asetelmat) > 1 else None)
+        olemassa = mallit.hae_vastaus_tiivisteet(tid, asetelma if vertailu or len(asetelmat) > 1 else None)
         tyo: dict[int, list[dict]] = {}
         for kid in kurssi_kartta:
             tarvitsee = [
@@ -267,7 +268,7 @@ def kiistaesto(tid: int) -> str | None:
 
 
 def aja(tutkimus: dict, edistyminen_cb=None, max_erat: int | None = None,
-        tyot: list[dict] | None = None, keskeyta_cb=None) -> int:
+        tyot: list[dict] | None = None, keskeyta_cb=None, vertailu: bool = False) -> int:
     """Arvioi mukaan otetut kurssit LLM:llä, malliasetelma kerrallaan. Palauttaa arvioitujen
     kurssien määrän (vertailussa asetelmien summa).
 
@@ -281,12 +282,13 @@ def aja(tutkimus: dict, edistyminen_cb=None, max_erat: int | None = None,
     siististi (loput jäävät seuraavalle ajolle).
     edistyminen_cb(käsitelty, yhteensa, erä_nro, erien_maara, tilasto): tilasto on
     elävä dict {onnistuneet, max_tokens, virhe_502, tyhja, muoto, malli = erän asetelman nimi}.
+    vertailu=True: ajetaan vain vertailuun tarkoitetut asetelmat. Tutkimuksen vastaukset eivät muutu.
     ValueError, jos kurssivalinnoissa on ratkaisemattomia kiistoja (kiistaesto).
     """
     if esto := kiistaesto(tutkimus["TID"]):
         raise ValueError(esto)
     if tyot is None:
-        tyot = _selvita_tyot(tutkimus)
+        tyot = _selvita_tyot(tutkimus, vertailu)
     koko = erakoko()
     erat = [(tieto, *era) for tieto in tyot for era in rakenna_erat(tieto, koko)][:max_erat]
     yhteensa = sum(len(erä) for *_, erä in erat)

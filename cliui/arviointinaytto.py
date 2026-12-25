@@ -79,6 +79,7 @@ def _arvioi(stdscr, tutkimus: dict) -> None:
     toiminnot = [
         ("Aja LLM-arviointi (kaikki arvioimattomat)", _aja_llm),
         ("Aja LLM-arviointi (vain yksi eräpyyntö)", lambda s, t: _aja_llm(s, t, vain_yksi_era=True)),
+        ("Aja mallivertailu (ei muutoksia tuloksiin)", lambda s, t: _aja_llm(s, t, vain_vertailu=True)),
         ("Aja LLM-testierä kirjaten tilastot", lambda s, t: llmvaihe.aja_testiera(s, t, _vaihe())),
         ("Muokkaa LLM-arvioinnin asetuksia", lambda s, t: llmvaihe.muokkaa_asetukset(s, t, _vaihe())),
         ("Siirrä testiajo varsinaiseen aineistoon", lambda s, t: llmvaihe.siirra_testiajo(s, t, _vaihe())),
@@ -128,10 +129,12 @@ def _korjaa_raaka_json(stdscr, tutkimus: dict) -> None:
     nayta_viesti(stdscr, viesti)
 
 
-def _aja_llm(stdscr, tutkimus: dict, vain_yksi_era: bool = False) -> None:
+def _aja_llm(stdscr, tutkimus: dict, vain_yksi_era: bool = False,
+             vain_vertailu: bool = False) -> None:
     from arviointi import llmarviointi
     from tietokanta import testimallit
-    otsikko = "LLM-arviointi (yksi erä)" if vain_yksi_era else "LLM-arviointi"
+    otsikko = ("Mallivertailu (ei muutoksia)" if vain_vertailu
+               else "LLM-arviointi (yksi erä)" if vain_yksi_era else "LLM-arviointi")
     piirra_otsikko(stdscr, f"{otsikko} — {tutkimus['LuokittelunNimi']}")
     if esto := llmarviointi.kiistaesto(tutkimus["TID"]):
         nayta_viesti(stdscr, esto)
@@ -141,18 +144,19 @@ def _aja_llm(stdscr, tutkimus: dict, vain_yksi_era: bool = False) -> None:
     # ellei niitä siirretä ensin varsinaiseen aineistoon. Kevyt tiivistehaku
     # (ei vedä kursseja/vastauksia — täysi _selvita_tyot lasketaan vasta alempana).
     tiivisteet = list(llmarviointi._kysymystiivisteet(tutkimus).values())
-    siirrettavat = testimallit.hae_siirrettavat_ajot_arviointi(tutkimus["TID"], tiivisteet)
+    # Testierät ajetaan ensisijaisella mallilla, joten ne eivät koske vertailuajoa.
+    siirrettavat = [] if vain_vertailu else testimallit.hae_siirrettavat_ajot_arviointi(tutkimus["TID"], tiivisteet)
     if not llmvaihe.kasittele_siirrettavat(stdscr, _vaihe(), siirrettavat):
         return
     piirra_otsikko(stdscr, f"{otsikko} — {tutkimus['LuokittelunNimi']}")
 
-    if not llmvaihe.malli_kaytettavissa(stdscr, tutkimus):
+    if not llmvaihe.malli_kaytettavissa(stdscr, tutkimus, vain_vertailu):
         return
 
     # Selvitä työ KERRAN (mahdollisen testajosiirron jälkeen) ja jaa se
     # työmäärälaskennalle ja ajolle — muuten _selvita_tyot (kaikki kurssit +
     # vastaustiivisteet) ajettaisiin 2–3 kertaa peräkkäin etäpalvelinta vasten.
-    tyot = llmarviointi._selvita_tyot(tutkimus)
+    tyot = llmarviointi._selvita_tyot(tutkimus, vain_vertailu)
     vertailu = len(tyot) > 1
     uudet, taydennettavat, muuttuneet = llmarviointi.laske_tyomaara(tyot)
     yhteensa = uudet + taydennettavat + muuttuneet
@@ -162,7 +166,12 @@ def _aja_llm(stdscr, tutkimus: dict, vain_yksi_era: bool = False) -> None:
 
     # Varoitetaan vain jos kehote/kysymys OIKEASTI muuttui (uudelleenajo maksaa).
     # Pelkkä täydennys (puuttuvia vastauksia) ei ole muutos → ei varoitusta.
-    if not vain_yksi_era and muuttuneet > 0:
+    if vain_vertailu:
+        if valitse_listasta(stdscr, "Mallivertailu — tutkimuksen vastaukset eivät muutu",
+                            [f"Aja LLM: {yhteensa} kurssiarviointia (kaikki vertailumallit) — LLM-kuluja",
+                             "Peruuta"]) != 0:
+            return
+    elif not vain_yksi_era and muuttuneet > 0:
         valinta = valitse_listasta(
             stdscr,
             "LLM-arviointi — kehote tai kysymys on muuttunut",
@@ -194,7 +203,7 @@ def _aja_llm(stdscr, tutkimus: dict, vain_yksi_era: bool = False) -> None:
     virhe = None
     try:
         llmarviointi.aja(tutkimus, edistyminen, max_erat=1 if vain_yksi_era else None,
-                         tyot=tyot, keskeyta_cb=keskeyta)
+                         tyot=tyot, keskeyta_cb=keskeyta, vertailu=vain_vertailu)
     except EnvironmentError as e:
         virhe = f"Virhe: {e}"
     except Exception as e:
@@ -206,7 +215,7 @@ def _aja_llm(stdscr, tutkimus: dict, vain_yksi_era: bool = False) -> None:
         nayta_viesti(stdscr, virhe)
         return
     _nayta_yhteenveto(stdscr, otsikko, keskeytetty[0], saatu[0], yhteensa,
-                      mallit.laske_kiistanalaiset_vastaukset(tutkimus["TID"]) if vertailu else None)
+                      mallit.laske_kiistanalaiset_vastaukset(tutkimus["TID"]) if vertailu and not vain_vertailu else None)
 
 
 def _testiera_raportti(tulos: dict, erakoko: int) -> list[str]:

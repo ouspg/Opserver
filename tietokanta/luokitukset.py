@@ -16,7 +16,7 @@ def _luokittelemattomat_ehto(tid: int, tiiviste: str | None, tmid: int | None) -
     kurssit, joilta puuttuu tämän asetelman päätös tai se on tehty eri kehotteella.
     Tiivisteetön vanha päätös kelpaa. Ihmisen korjaamia ei ajeta uudelleen, ellei
     meta-suodatuksen uusinta ole nollannut päätöstä (Mukana IS NULL).
-    Vertailussa (useita asetelmia) säännöt ovat tiukemmat, jotta tulokset ovat vertailukelpoisia:
+    Vertailussa (useita asetelmia tai vain vertailuun tarkoitettu asetelma) säännöt ovat tiukemmat, jotta tulokset ovat vertailukelpoisia:
     myös ihmisen ratkaisemat ajetaan (niihin verrataan; lopullinen päätös ei muutu), ja
     päätöksen on oltava nykyisellä kehotteella ja asetelman omalla mallilla tehty.
 
@@ -36,14 +36,16 @@ def _luokittelemattomat_ehto(tid: int, tiiviste: str | None, tmid: int | None) -
     if tmid is not None:
         return f"""{alku}
         LEFT JOIN LlmLuokitus ll ON ll.TID = %s AND ll.KID = k.KID AND ll.TMID = %s
-        CROSS JOIN (SELECT MAX(IF(TMID = %s, Malli, NULL)) AS Malli, COUNT(*) > 1 AS Vertailu
+        CROSS JOIN (SELECT MAX(IF(TMID = %s, Malli, NULL)) AS Malli,
+                           COALESCE(SUM(NOT VainVertailu), 0) > 1
+                           OR COALESCE(MAX(TMID = %s AND VainVertailu), 0) AS Vertailu
                     FROM TutkimusMalli WHERE TID = %s) tm
         WHERE NOT {meta_hylkays_sql()}
           AND (ll.KID IS NULL
                OR (ll.Kehotetiiviste IS NOT NULL AND NOT (ll.Kehotetiiviste <=> %s))
                OR (tm.Vertailu AND (ll.Kehotetiiviste IS NULL OR NOT (ll.Malli <=> tm.Malli))))
           AND (tm.Vertailu OR kl.Mukana IS NULL OR {ei_hitl}) AND {scope_where}
-        """, (tid, tid, tmid, tmid, tid, tiiviste, tid, *sp)
+        """, (tid, tid, tmid, tmid, tmid, tid, tiiviste, tid, *sp)
     if tiiviste is None:
         return f"{alku} WHERE (kl.KID IS NULL OR kl.Mukana IS NULL) AND {scope_where}", (tid, *sp)
     return f"""{alku}

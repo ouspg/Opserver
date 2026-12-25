@@ -20,7 +20,8 @@ def koosta_luokitukset(kursori, tid: int, kidit: list[int] | None = None) -> Non
     Ihmisen ratkaisemista (HITL-korjaus tai hyväksyntä) päivittyvät vain lukumäärät. Vanhassa
     datassa meta-suodatuksen uusinta on voinut nollata korjauksen (Mukana IS NULL).
     Kun kurssille ei ole enää yhtään LLM-päätöstä (asetelma poistettu), vain lukumäärät
-    nollautuvat ja edellinen lopputulos jää voimaan seuraavaan ajoon asti."""
+    nollautuvat ja edellinen lopputulos jää voimaan seuraavaan ajoon asti.
+    Vain vertailuun tarkoitettujen asetelmien päätökset eivät ole mukana."""
     l_ehto, l_params = _kid_ehto("l.KID", kidit)
     kl_ehto, kl_params = _kid_ehto("kl.KID", kidit)
     pidetaan = "(h.KID IS NOT NULL OR kl.KayttajaNimi IS NOT NULL OR s.KID IS NULL)"
@@ -32,7 +33,7 @@ def koosta_luokitukset(kursori, tid: int, kidit: list[int] | None = None) -> Non
                        SUM(l.Mukana) OVER (PARTITION BY l.KID) AS MukanaLkm,
                        ROW_NUMBER() OVER (PARTITION BY l.KID ORDER BY tm.Jarjestys, tm.TMID) AS Nro
                 FROM LlmLuokitus l JOIN TutkimusMalli tm ON tm.TMID = l.TMID
-                WHERE l.TID = %s{l_ehto}
+                WHERE l.TID = %s AND NOT tm.VainVertailu{l_ehto}
             ) s ON s.KID = kl.KID AND s.Nro = 1
             LEFT JOIN (SELECT DISTINCT hk.KID FROM HitlKorjaus hk
                        JOIN Kurssiluokitus p ON p.TID = hk.TID AND p.KID = hk.KID
@@ -51,7 +52,8 @@ def koosta_luokitukset(kursori, tid: int, kidit: list[int] | None = None) -> Non
 def tallenna_llm_luokitukset(tid: int, asetelma: dict, rivit: list[tuple],
                              tiiviste: str | None = None) -> None:
     """Yhden asetelman päätökset (kid, mukana, perustelu) + koostus samassa transaktiossa,
-    joten keskeytynyt ajo ei jätä raakapäätöksiä ja lopullista päätöstä eri tahtiin."""
+    joten keskeytynyt ajo ei jätä raakapäätöksiä ja lopullista päätöstä eri tahtiin.
+    Vain vertailuun tarkoitetun asetelman päätökset eivät koske Kurssiluokitus-tauluun."""
     if not rivit:
         return
     kidit = [kid for kid, _, _ in rivit]
@@ -66,18 +68,20 @@ def tallenna_llm_luokitukset(tid: int, asetelma: dict, rivit: list[tuple],
                    Luokitteluperuste = VALUES(Luokitteluperuste), Malli = VALUES(Malli),
                    Kehotetiiviste = VALUES(Kehotetiiviste), Aikaleima = CURRENT_TIMESTAMP""",
             )
+            if asetelma.get("VainVertailu"):
+                return
             # Meta-suodattamattomalla kurssilla ei ole vielä lopullisen päätöksen riviä.
             _lisaa_rivit(kursori, "INSERT IGNORE INTO Kurssiluokitus (TID, KID)", [(tid, kid) for kid in kidit])
             koosta_luokitukset(kursori, tid, kidit)
 
 
 def hae_mallien_paatokset(tid: int, kid: int) -> list[dict]:
-    """Yhden kurssin päätökset asetelmittain, ensisijainen ensin. Malli = rivin todellinen
+    """Yhden kurssin tulokseen vaikuttavat päätökset asetelmittain, ensisijainen ensin. Malli = rivin todellinen
     malli (vanhalla rivillä voi poiketa asetelmasta, jonka nimi on Nimi)."""
     return _hae_kaikki(
         """SELECT tm.Nimi, l.Malli, l.Mukana, l.Luokitteluperuste
            FROM LlmLuokitus l JOIN TutkimusMalli tm ON tm.TMID = l.TMID
-           WHERE l.TID = %s AND l.KID = %s ORDER BY tm.Jarjestys, tm.TMID""",
+           WHERE l.TID = %s AND l.KID = %s AND NOT tm.VainVertailu ORDER BY tm.Jarjestys, tm.TMID""",
         (tid, kid),
     )
 

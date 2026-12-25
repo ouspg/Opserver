@@ -165,6 +165,12 @@ def kiistanalainen_sql(kl: str = "kl") -> str:
             f"AND {kl}.LlmMukanaLkm < {kl}.LlmLkm, 0)")
 
 
+def tulosrivi_sql(rivi: str) -> str:
+    """SQL-ehto: LLM-rivi (alias, jolla TMID) kuuluu tutkimuksen tuloksiin eli ei ole vain
+    vertailuun tarkoitetun asetelman (TutkimusMalli.VainVertailu). Ihmisen rivi (TMID NULL) kuuluu."""
+    return f"NOT EXISTS (SELECT 1 FROM TutkimusMalli vm WHERE vm.TMID = {rivi}.TMID AND vm.VainVertailu)"
+
+
 # Tila-välilehden ehto. Kiistanalainen kurssi näkyy sekä mukana- että hylätty-listassa
 # (ja omassaan) kunnes ihminen ratkaisee sen, mutta ei odota LLM:ää.
 _TILA_EHTO = {

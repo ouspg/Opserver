@@ -30,15 +30,24 @@ def _aja(valinnat, asetelmat, malli="c/d", lampotila=""):
 
 
 def test_lisays_ponnistuksella_ja_lampotilalla():
-    # 1 asetelma → indeksi 1 = Lisää; ponnistus 2 = "low"; lisäyksen jälkeen 3 = Valmis
-    tulos = _aja([1, 2, 3], [{"TMID": 1, "Malli": "a/b"}], lampotila="0")
+    # 1 asetelma → indeksi 1 = Lisää; ponnistus 2 = "low"; käyttö 1 = vaikuttaa tuloksiin; 3 = Valmis
+    tulos = _aja([1, 2, 1, 3], [{"TMID": 1, "Malli": "a/b"}], lampotila="0")
     assert tulos == [{"TMID": 1, "Malli": "a/b"},
-                     {"Malli": "c/d", "Ajatteluponnistus": "low", "Lampotila": 0.0}]
+                     {"Malli": "c/d", "Ajatteluponnistus": "low", "Lampotila": 0.0, "VainVertailu": 0}]
 
 
 def test_sama_asetelma_ei_tule_kahdesti():
-    tulos = _aja([1, 0, 2], [{"TMID": 1, "Malli": "c/d"}])   # 0 = mallin oletusponnistus
+    tulos = _aja([1, 0, 1, 2], [{"TMID": 1, "Malli": "c/d"}])   # 0 = mallin oletusponnistus
     assert tulos == [{"TMID": 1, "Malli": "c/d"}]
+
+
+def test_vertailumalli_sama_malli_sallitaan_eika_se_voi_olla_ensisijainen():
+    alku = [{"TMID": 1, "Malli": "c/d"}]
+    tulos = _aja([1, 0, 0, 3], alku)                   # käyttö 0 = vain vertailu
+    assert [man.nimi(a) for a in tulos] == ["c/d", "c/d · vertailu"] and tulos[1]["VainVertailu"] == 1
+    assert _aja([1, 0, 2], tulos) == alku              # vertailumallin toiminto 0 = Poista
+    # Tutkimuksen oma malli menee vertailumallien eteen, ja ensimmäinen on aina tutkimuksen oma
+    assert [a["VainVertailu"] for a in _aja([1, 0, 3], [tulos[1]])] == [0, 1]
 
 
 def test_ensisijaiseksi_ja_poisto():
