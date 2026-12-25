@@ -48,7 +48,9 @@ CREATE TABLE IF NOT EXISTS `Kurssi` (
 CREATE TABLE IF NOT EXISTS `KurssiKuvaus` (
   `KID` int NOT NULL,
   `OpsKuvaus` mediumtext,
+  `RyhmaId` varchar(100) GENERATED ALWAYS AS (if(json_valid(`OpsKuvaus`),json_unquote(json_extract(`OpsKuvaus`,_utf8mb4'$.groupId')),NULL)) VIRTUAL,
   PRIMARY KEY (`KID`),
+  KEY `idx_ryhma` (`RyhmaId`),
   CONSTRAINT `KurssiKuvaus_ibfk_1` FOREIGN KEY (`KID`) REFERENCES `Kurssi` (`KID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 CREATE TABLE IF NOT EXISTS `Kurssiarviointi` (
@@ -230,6 +232,7 @@ CREATE TABLE IF NOT EXISTS `Vastaukset` (
   `Luokka` varchar(100) DEFAULT NULL,
   `Lista` json DEFAULT NULL,
   `TID` int NOT NULL,
+  `TMID` int DEFAULT NULL,
   `KayttajaNimi` varchar(255) NOT NULL DEFAULT '',
   `Sahkoposti` varchar(255) NOT NULL DEFAULT '',
   `Aikaleima` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -237,12 +240,14 @@ CREATE TABLE IF NOT EXISTS `Vastaukset` (
   `HyvaksyjaNimi` varchar(255) DEFAULT NULL,
   `HyvaksyjaSahkoposti` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`VasID`),
-  UNIQUE KEY `uniikki_kys_kid_kayttaja` (`KysID`,`KID`,`KayttajaNimi`),
+  UNIQUE KEY `uniikki_kys_kid_kayttaja_tmid` (`KysID`,`KID`,`KayttajaNimi`,(coalesce(`TMID`,0))),
   KEY `Vastaukset_ibfk_2` (`KID`),
   KEY `idx_tid` (`TID`),
+  KEY `TMID` (`TMID`),
   CONSTRAINT `Vastaukset_ibfk_3` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE,
   CONSTRAINT `Vastaukset_ibfk_1` FOREIGN KEY (`KysID`) REFERENCES `Kysymykset` (`KysID`) ON DELETE CASCADE,
-  CONSTRAINT `Vastaukset_ibfk_2` FOREIGN KEY (`KID`) REFERENCES `Kurssi` (`KID`) ON DELETE CASCADE
+  CONSTRAINT `Vastaukset_ibfk_2` FOREIGN KEY (`KID`) REFERENCES `Kurssi` (`KID`) ON DELETE CASCADE,
+  CONSTRAINT `Vastaukset_ibfk_4` FOREIGN KEY (`TMID`) REFERENCES `TutkimusMalli` (`TMID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 CREATE TABLE IF NOT EXISTS `Vastaukset_testi` (
   `VTID` int NOT NULL AUTO_INCREMENT,

@@ -12,8 +12,9 @@ def rakenna_viesti(erä: list[dict], vakaa_prefix: str) -> str:
     """Kehote + erän kurssit JSONina. Erä saapuu kevyinä riveinä (ei OpsKuvausta) —
     kuvaukset haetaan vasta tässä, jottei koko ehdokasjoukon kuvauksia ladata kerralla."""
     taydet = mallit.hae_kurssit_idlla([k["KID"] for k in erä])
+    nimet = mallit.hae_kurssinimet_ryhmille(kurssimuoto.esitietojen_ryhma_idt(taydet))
     kurssit_json = json.dumps(
-        [kurssimuoto.kurssi_json_promptiin(k) for k in taydet],
+        [kurssimuoto.kurssi_json_promptiin(k, nimet) for k in taydet],
         ensure_ascii=False,
         indent=2,
     )

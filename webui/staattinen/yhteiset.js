@@ -100,7 +100,8 @@ function vertaaKursseja(sarake, suunta) {
   const kerroin = suunta === "laskeva" ? -1 : 1;
   return (a, b) => {
     if (s.tyyppi === "numero") {
-      const av = a[s.avain] ?? -Infinity, bv = b[s.avain] ?? -Infinity;
+      // Alkuluku kuten SQL:n järjestyksessä: "3–5" → 3; puuttuva ensin.
+      const [av, bv] = [a, b].map((k) => parseFloat(k[s.avain] ?? -Infinity));
       return (av - bv) * kerroin;
     }
     return LAJITTELIJA.compare(String(a[s.avain] ?? ""), String(b[s.avain] ?? "")) * kerroin;

@@ -27,6 +27,7 @@ def _kurssi(kid):
 def _tieto(n_kurssia):
     kurssit = {i: _kurssi(i) for i in range(1, n_kurssia + 1)}
     return {
+        "asetelma": {"TMID": 1, "Malli": "openai/gpt-oss-120b:free"},
         "kysymykset": _KYSYMYKSET,
         "jarjestelma": "JARJ",
         "kys_tiiviste": {10: "TIIV"},
@@ -49,9 +50,8 @@ def _kaiuta(viesti, *a, **k):
 
 @pytest.fixture
 def mockit():
-    with patch("arviointi.testierat.llmarviointi._selvita_tyo", return_value=_tieto(4)), \
+    with patch("arviointi.testierat.llmarviointi._selvita_tyot", return_value=[_tieto(4)]), \
          patch("arviointi.testierat.testimallit.aseta_testivastaus") as aseta, \
-         patch("arviointi.testierat.mallit.vaadi_ensisijainen_asetelma", return_value={"Malli": "openai/gpt-oss-120b:free"}), \
          patch("llm.kutsu.hae_viimeisin_kaytto",
                return_value={"prompt_tokens": 1000, "completion_tokens": 1024, "finish_reason": "stop"}), \
          patch("llm.kutsu.kysy", side_effect=_kaiuta):
@@ -95,16 +95,15 @@ def test_kirjaa_vastaukset_testitauluun_ajotunnuksella(tmp_path, mockit):
 
 def test_ei_tyota_palauttaa_tyhjan(tmp_path):
     tieto = _tieto(0)
-    with patch("arviointi.testierat.llmarviointi._selvita_tyo", return_value=tieto):
+    with patch("arviointi.testierat.llmarviointi._selvita_tyot", return_value=[tieto]):
         tulos = testierat.aja_testierat(_TUTKIMUS, erakoko=2, montako_era=1,
                                         tilastopolku=str(tmp_path / "t.jsonl"))
     assert tulos["eria"] == 0
 
 
 def test_jasennys_epaonnistuu_merkitaan(tmp_path):
-    with patch("arviointi.testierat.llmarviointi._selvita_tyo", return_value=_tieto(2)), \
+    with patch("arviointi.testierat.llmarviointi._selvita_tyot", return_value=[_tieto(2)]), \
          patch("arviointi.testierat.testimallit.aseta_testivastaus"), \
-         patch("arviointi.testierat.mallit.vaadi_ensisijainen_asetelma", return_value={"Malli": "m"}), \
          patch("llm.kutsu.hae_viimeisin_kaytto", return_value={"finish_reason": "length"}), \
          patch("llm.kutsu.kysy", side_effect=lambda *a, **k: "ei json"):
         testierat.aja_testierat(_TUTKIMUS, erakoko=2, montako_era=1,

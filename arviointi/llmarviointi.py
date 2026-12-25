@@ -125,9 +125,10 @@ def pura_tulokset(tulokset: list[dict], kysymykset: list[dict]):
             yield (tulos["id"], k, *pura_vastaus(k, raw))
 
 
-def _tallenna_tulokset(tid: int, tulokset: list[dict], kysymykset: list[dict], malli: str,
+def _tallenna_tulokset(tid: int, tulokset: list[dict], kysymykset: list[dict], asetelma: dict,
                        kys_tiiviste: dict | None = None) -> None:
-    rivit = [(k["KysID"], kid, vastaus, malli, pisteet, luokka, lista, (kys_tiiviste or {}).get(k["KysID"]))
+    rivit = [(k["KysID"], kid, vastaus, asetelma["Malli"], pisteet, luokka, lista,
+              (kys_tiiviste or {}).get(k["KysID"]), asetelma["TMID"])
              for kid, k, vastaus, pisteet, luokka, lista in pura_tulokset(tulokset, kysymykset)]
     if rivit:
         mallit.aseta_vastaukset(tid, rivit)  # yksi kierros per erä
@@ -153,7 +154,8 @@ def _tarvitsee_ajon(tila: dict | None, nyky_tiiviste: str) -> bool:
 
     Ihmisen korjaamaa vastausta ei ajeta uudelleen edes kehotteen muuttuessa —
     muuten LLM ylikirjoittaisi HITL-työn (ja HITL-rivillä ei ole tiivistettä,
-    joten se näyttäisi aina vanhentuneelta).
+    joten se näyttäisi aina vanhentuneelta). Vertailussa tila on vain asetelman omista
+    vastauksista, joten mallit vastaavat myös ihmisen korjaamiin.
     """
     if tila is None or not tila["vastattu"]:
         return True
@@ -162,8 +164,9 @@ def _tarvitsee_ajon(tila: dict | None, nyky_tiiviste: str) -> bool:
     return tila["tiiviste"] != nyky_tiiviste
 
 
-def _selvita_tyo(tutkimus: dict) -> dict:
-    """Selvittää mitkä kysymykset kullekin mukana-kurssille tarvitsevat (uudelleen)arvioinnin.
+def _selvita_tyot(tutkimus: dict) -> list[dict]:
+    """Selvittää malliasetelmittain (ensisijainen ensin), mitkä kysymykset kullekin
+    mukana-kurssille tarvitsevat (uudelleen)arvioinnin. [] = ei kysymyksiä.
 
     Vain muuttunut tai puuttuva (kurssi, kysymys) -pari otetaan työn alle —
     samalla kehotteella jo arvioituja ei kysytä LLM:ltä uudelleen.
@@ -172,34 +175,36 @@ def _selvita_tyo(tutkimus: dict) -> dict:
     arviointikehote = tutkimus["Arviointikehote"]
     kysymykset = mallit.hae_kysymykset(tid)
     if not kysymykset:
-        return {"kysymykset": [], "jarjestelma": "", "kys_tiiviste": {},
-                "arviointikehote": arviointikehote, "kurssi_kartta": {}, "olemassa": {}, "tyo": {}}
+        return []
 
+    asetelmat = mallit.vaadi_asetelmat(tid)
     jarjestelma = _lue_jarjestelmakehote()
     kys_tiiviste = tiiviste.kysymystiivisteet(arviointikehote, jarjestelma, kysymykset)
     # Ilman kuvauksia: työmäärä lasketaan KID:istä; kuvaukset haetaan erä kerrallaan.
     kurssit = mallit.hae_valitut_kurssit(tid, kuvaukset=False)
-    olemassa = mallit.hae_vastaus_tiivisteet(tid)
+    kurssi_kartta = {k["KID"]: k for k in kurssit}
 
-    tyo: dict[int, list[dict]] = {}
-    for kurssi in kurssit:
-        kid = kurssi["KID"]
-        tarvitsee = [
-            k for k in kysymykset
-            if _tarvitsee_ajon(olemassa.get((kid, k["KysID"])), kys_tiiviste[k["KysID"]])
-        ]
-        if tarvitsee:
-            tyo[kid] = tarvitsee
-
-    return {"kysymykset": kysymykset, "jarjestelma": jarjestelma, "kys_tiiviste": kys_tiiviste,
-            "arviointikehote": arviointikehote, "kurssi_kartta": {k["KID"]: k for k in kurssit},
-            "olemassa": olemassa, "tyo": tyo}
+    tyot = []
+    for asetelma in asetelmat:
+        olemassa = mallit.hae_vastaus_tiivisteet(tid, asetelma if len(asetelmat) > 1 else None)
+        tyo: dict[int, list[dict]] = {}
+        for kid in kurssi_kartta:
+            tarvitsee = [
+                k for k in kysymykset
+                if _tarvitsee_ajon(olemassa.get((kid, k["KysID"])), kys_tiiviste[k["KysID"]])
+            ]
+            if tarvitsee:
+                tyo[kid] = tarvitsee
+        tyot.append({"asetelma": asetelma, "kysymykset": kysymykset, "jarjestelma": jarjestelma,
+                     "kys_tiiviste": kys_tiiviste, "arviointikehote": arviointikehote,
+                     "kurssi_kartta": kurssi_kartta, "olemassa": olemassa, "tyo": tyo})
+    return tyot
 
 
 def _kysymystiivisteet(tutkimus: dict) -> dict:
     """Kysymyskohtaiset kehotetiivisteet {KysID: tiiviste} ILMAN kurssien/vastausten
-    hakua — kevyt versio _selvita_työ:stä siirrettävien testajojen tunnistukseen.
-    (Täysi _selvita_tyo vetäisi kaikki mukana-kurssit ja vastaustiivisteet turhaan.)"""
+    hakua — kevyt versio _selvita_tyot:stä siirrettävien testajojen tunnistukseen.
+    (Täysi _selvita_tyot vetäisi kaikki mukana-kurssit ja vastaustiivisteet turhaan.)"""
     kysymykset = mallit.hae_kysymykset(tutkimus["TID"])
     if not kysymykset:
         return {}
@@ -207,21 +212,16 @@ def _kysymystiivisteet(tutkimus: dict) -> dict:
         tutkimus["Arviointikehote"], _lue_jarjestelmakehote(), kysymykset)
 
 
-def laske_tyomaara(tutkimus: dict, tieto: dict | None = None) -> tuple[int, int, int]:
-    """(uudet, täydennettävät, muuttuneet) — montako mukana-kurssia arvioidaan:
+def laske_tyomaara(tyot: list[dict]) -> tuple[int, int, int]:
+    """(uudet, täydennettävät, muuttuneet) — montako mukana-kurssia arvioidaan
+    (_selvita_tyot-tuloksesta; vertailussa asetelmien summa):
     - uudet: ei aiempia vastauksia lainkaan
     - täydennettävät: osa vastauksista on, puuttuvat kysymykset vain täytetään
       (kehote/kysymys EI muuttunut) — esim. malli palautti erässä vajaat tulokset
-    - muuttuneet: jokin jo vastattu kysymys on vanhentunut (kehote/kysymys muuttui)
-
-    tieto: esilaskettu _selvita_tyo-tulos — annettuna vältetään kurssien ja
-    vastaustiivisteiden uudelleenhaku (merkitsevää etäpalvelimella)."""
-    if tieto is None:
-        tieto = _selvita_tyo(tutkimus)
-    olemassa = tieto["olemassa"]
-    kys_tiiviste = tieto["kys_tiiviste"]
+    - muuttuneet: jokin jo vastattu kysymys on vanhentunut (kehote/kysymys muuttui)"""
     uudet = taydennettavat = muuttuneet = 0
-    for kid, tarvittavat in tieto["tyo"].items():
+    for tieto, kid, tarvittavat in ((t, kid, k) for t in tyot for kid, k in t["tyo"].items()):
+        olemassa, kys_tiiviste = tieto["olemassa"], tieto["kys_tiiviste"]
         oli_vastauksia = any(
             (s := olemassa.get((kid, k["KysID"]))) and s["vastattu"]
             for k in tieto["kysymykset"]
@@ -267,54 +267,45 @@ def kiistaesto(tid: int) -> str | None:
 
 
 def aja(tutkimus: dict, edistyminen_cb=None, max_erat: int | None = None,
-        tieto: dict | None = None, keskeyta_cb=None) -> int:
-    """Arvioi mukaan otetut kurssit LLM:llä. Palauttaa arvioitujen kurssien määrän.
+        tyot: list[dict] | None = None, keskeyta_cb=None) -> int:
+    """Arvioi mukaan otetut kurssit LLM:llä, malliasetelma kerrallaan. Palauttaa arvioitujen
+    kurssien määrän (vertailussa asetelmien summa).
 
     Idempotentti ja kehotetietoinen: kysyy LLM:ltä vain ne (kurssi, kysymys) -parit,
     joiden vastaus puuttuu tai joiden kehote/kysymys on muuttunut.
 
     max_erat: jos annettu, ajetaan korkeintaan tämän verran eräpyyntöjä (esim. 1 =
     yksi LLM-pyyntö, kätevä testaukseen). Loput jäävät seuraavalle ajolle.
-    tieto: esilaskettu _selvita_tyo-tulos — annettuna vältetään uudelleenhaku.
+    tyot: esilaskettu _selvita_tyot-tulos — annettuna vältetään uudelleenhaku.
     keskeyta_cb: jos annettu ja palauttaa True erien välissä, ajo lopetetaan
     siististi (loput jäävät seuraavalle ajolle).
     edistyminen_cb(käsitelty, yhteensa, erä_nro, erien_maara, tilasto): tilasto on
-    elävä dict {onnistuneet, max_tokens, virhe_502, tyhja, muoto}.
+    elävä dict {onnistuneet, max_tokens, virhe_502, tyhja, muoto, malli = erän asetelman nimi}.
     ValueError, jos kurssivalinnoissa on ratkaisemattomia kiistoja (kiistaesto).
     """
     if esto := kiistaesto(tutkimus["TID"]):
         raise ValueError(esto)
-    if tieto is None:
-        tieto = _selvita_tyo(tutkimus)
-    tyo = tieto["tyo"]
-    if not tyo:
-        return 0
-
-    arviointikehote = tieto["arviointikehote"]
-    jarjestelma = tieto["jarjestelma"]
-    kys_tiiviste = tieto["kys_tiiviste"]
-
-    erat = rakenna_erat(tieto, erakoko())
-    if max_erat is not None:
-        erat = erat[:max_erat]
-
-    asetelma = mallit.vaadi_ensisijainen_asetelma(tutkimus["TID"])
-    malli = asetelma["Malli"]
-    yhteensa = sum(len(erä) for _, erä in erat)
+    if tyot is None:
+        tyot = _selvita_tyot(tutkimus)
+    koko = erakoko()
+    erat = [(tieto, *era) for tieto in tyot for era in rakenna_erat(tieto, koko)][:max_erat]
+    yhteensa = sum(len(erä) for *_, erä in erat)
     arvioidut: set = set()
     käsitelty = 0
     tilasto = {"onnistuneet": 0, "max_tokens": 0, "virhe_502": 0, "tyhja": 0, "muoto": 0}
 
-    for erä_nro, (osa_kysymykset, erä) in enumerate(erat, 1):
+    for erä_nro, (tieto, osa_kysymykset, erä) in enumerate(erat, 1):
+        asetelma = tieto["asetelma"]
+        tilasto["malli"] = asetelma.get("Nimi")
         if keskeyta_cb and keskeyta_cb():
             break
         if edistyminen_cb:
             edistyminen_cb(käsitelty, yhteensa, erä_nro, len(erat), tilasto)
         odotetut = {k["KID"] for k in erä}
         try:
-            raaka = _arvioi_erä(erä, arviointikehote, osa_kysymykset, jarjestelma, asetelma)
+            raaka = _arvioi_erä(erä, tieto["arviointikehote"], osa_kysymykset, tieto["jarjestelma"], asetelma)
             tulokset = kurssimuoto.siivoa_tulokset(raaka, odotetut)
-            _tallenna_tulokset(tutkimus["TID"], tulokset, osa_kysymykset, malli, kys_tiiviste)
+            _tallenna_tulokset(tutkimus["TID"], tulokset, osa_kysymykset, asetelma, tieto["kys_tiiviste"])
             puuttuvat = odotetut - {t["id"] for t in tulokset}
             if puuttuvat:
                 _kirjaa(f"erä {erä_nro}/{len(erat)}: malli palautti {len(tulokset)}/{len(odotetut)} "
@@ -327,7 +318,7 @@ def aja(tutkimus: dict, edistyminen_cb=None, max_erat: int | None = None,
                     f"kurssit {sorted(odotetut)} jäävät seuraavalle ajolle [{kategoria}]")
             tulokset = []
         for t in tulokset:
-            arvioidut.add(t["id"])
+            arvioidut.add((asetelma["TMID"], t["id"]))
         tilasto["onnistuneet"] = len(arvioidut)
         käsitelty += len(erä)
         if edistyminen_cb:

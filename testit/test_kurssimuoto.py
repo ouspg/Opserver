@@ -4,6 +4,8 @@ Keskeinen vaatimus (laadunvarmistus): kuvausta EI saa katkaista — mallin täyt
 saada käyttöönsä kaikki opinto-oppaassa näkyvä tieto.
 """
 import json
+from pathlib import Path
+
 from llm import kurssimuoto
 
 
@@ -143,6 +145,50 @@ class TestKuvausTekstina:
         assert "Avoimen yliopiston suoritustapa: kyllä" in teksti
 
 
+# Helsingin Sisusta kaapattu TKT20021 (lyhennetty): ryhmän sisällä kaikki kurssit, ryhmät vaihtoehtoja.
+LINKITETTY = (Path(__file__).parent / "fixtures/sisu_kurssi_esitiedot.json").read_text(encoding="utf-8")
+NIMET = {"hy-CU-117375151": "MAT11001 Johdatus yliopistomatematiikkaan",
+         "hy-CU-118023867": "TKT10002 Ohjelmoinnin perusteet",
+         "hy-CU-132986295": "TKT10008 Tietorakenteet ja algoritmit I",
+         "hy-CU-128548227": "BSCS1001 Introduction to Programming"}
+
+
+class TestLinkitetytEsitiedot:
+    def test_pakolliset_vaihtoehdot_ja_suositellut_vapaan_tekstin_peraan(self):
+        teksti = kurssimuoto.kuvaus_tekstina(LINKITETTY, NIMET)
+        assert teksti == """Esitiedot: Programming skills in one or more languages (Python recommended)
+Pakolliset esitietokurssit (yksi vaihtoehdoista riittää):
+Vaihtoehto 1:
+- MAT11001 Johdatus yliopistomatematiikkaan
+- TKT10002 Ohjelmoinnin perusteet
+- TKT10008 Tietorakenteet ja algoritmit I
+Vaihtoehto 2:
+- BSCS1001 Introduction to Programming
+- nimi ei tiedossa (otm-3454f318-e121-49c6-aeea-624631b40438)
+- nimi ei tiedossa (otm-e613777c-82ce-43bb-88b8-b06106dd1224)
+- nimi ei tiedossa (otm-57c44b9a-a374-40f6-88bc-a93781cb2cc6)
+Suositellut esitietokurssit:
+- TKT10002 Ohjelmoinnin perusteet
+- MAT11001 Johdatus yliopistomatematiikkaan
+- TKT10008 Tietorakenteet ja algoritmit I"""
+
+    def test_ilman_vapaata_tekstia_ja_nimia_linkki_nakyy_silti(self):
+        ops = json.dumps({"compulsoryFormalPrerequisites": [
+            {"prerequisites": [{"type": "CourseUnit", "courseUnitGroupId": "g1"}]}]})
+        assert kurssimuoto.kuvaus_tekstina(ops) == \
+            "Esitiedot: Pakolliset esitietokurssit:\n- nimi ei tiedossa (g1)"
+
+    def test_ryhma_idt_kerataan_koko_erasta(self):
+        toinen = json.dumps({"recommendedFormalPrerequisites": [
+            {"prerequisites": [{"type": "CourseUnit", "courseUnitGroupId": "g1"}]}]})
+        peppi = json.dumps({"contentList": []})
+        idt = kurssimuoto.esitietojen_ryhma_idt(
+            [{"OpsKuvaus": o} for o in (LINKITETTY, toinen, peppi, None, "pelkkää tekstiä")])
+        assert idt == {*NIMET, "otm-3454f318-e121-49c6-aeea-624631b40438",
+                       "otm-e613777c-82ce-43bb-88b8-b06106dd1224",
+                       "otm-57c44b9a-a374-40f6-88bc-a93781cb2cc6", "g1"}
+
+
 class TestKurssiJsonPromptiin:
     def test_rakentaa_kentat_ja_taydellisen_kuvauksen(self):
         pitka = "C" * 3000
@@ -150,8 +196,9 @@ class TestKurssiJsonPromptiin:
             {"title": {"valueFi": "Sisältö"}, "content": {"valueFi": pitka}},
         ]})
         kurssi = {"KID": 42, "KurssiNimi": "Kyberturvallisuus", "Koodi": "TIE101",
-                  "Taso": "perus", "Oppiaine": "Tietotekniikka", "OpsKuvaus": ops}
+                  "Taso": "perus", "Oppiaine": "Tietotekniikka", "Opintopisteet": "3–5", "OpsKuvaus": ops}
         tulos = kurssimuoto.kurssi_json_promptiin(kurssi)
+        assert tulos["opintopisteet"] == "3–5"
         assert tulos["id"] == 42
         assert tulos["nimi"] == "Kyberturvallisuus"
         assert tulos["koodi"] == "TIE101"
@@ -165,6 +212,7 @@ class TestKurssiJsonPromptiin:
         assert tulos["koodi"] == ""
         assert tulos["taso"] == ""
         assert tulos["oppiaine"] == ""
+        assert tulos["opintopisteet"] == ""
         assert tulos["kuvaus"] == ""
 
 

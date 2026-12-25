@@ -1,4 +1,5 @@
 """Curses-UI testataan pääosin manuaalisesti; tässä vain savutestit."""
+import pytest
 
 
 def test_moduulit_latautuvat():
@@ -220,3 +221,35 @@ def test_valikot_toimintovalikko_ja_vahvistus():
     for syote, odotus in (("Kyllä ", True), ("k", True), ("ei", False), ("", False)):
         with patch.object(valikot, "lue_teksti", return_value=syote):
             assert valikot.vahvista_kylla("scr", "Poistetaanko?", 3) is odotus
+
+
+@pytest.mark.parametrize("nappain, merkitty", [(10, [(1, [1, 3], [3])]), (ord("q"), [])])
+def test_kielikorjaus_merkitaan_vasta_vahvistuksesta(monkeypatch, nappain, merkitty):
+    from cliui import uudelleenajonaytto
+    from llm import kielikorjaus
+
+    class Ruutu(_FakeScr):
+        def refresh(self): pass
+        def clrtoeol(self): pass
+
+    kutsut = []
+    monkeypatch.setattr(kielikorjaus, "etsi", lambda tid, cb: ([1, 3], [3]))
+    monkeypatch.setattr(kielikorjaus.uudelleenajo, "merkitse", lambda *a: kutsut.append(a))
+    ruutu = Ruutu(24, 80, [nappain, 10])
+    uudelleenajonaytto.merkitse_kielikorjaus(ruutu, {"TID": 1, "LuokittelunNimi": "Testi"})
+    assert kutsut == merkitty
+    if not merkitty:
+        teksti = "\n".join(t for _, t in ruutu.piirretyt)
+        assert "kuvauksen 2 kurssista" in teksti and "Luokittelu uudelleen: 2" in teksti
+
+
+@pytest.mark.parametrize("nappain, merkitty", [(10, [1]), (ord("q"), [])])
+def test_kaikki_uudelleen_merkitaan_vasta_vahvistuksesta(monkeypatch, nappain, merkitty):
+    from cliui import uudelleenajonaytto
+    from tietokanta import uudelleenajo
+    kutsut = []
+    monkeypatch.setattr(uudelleenajo, "laske_tulokset", lambda tid: (30, 80))
+    monkeypatch.setattr(uudelleenajo, "merkitse_kaikki", kutsut.append)
+    ruutu = _FakeScr(24, 80, [nappain, 10])
+    uudelleenajonaytto.merkitse_kaikki(ruutu, {"TID": 1, "LuokittelunNimi": "Testi"})
+    assert kutsut == merkitty

@@ -75,12 +75,13 @@ def laske_hitl_korjaukset_jalkeen(tid: int, aika) -> int:
 def laske_hitl_vastaukset(tid: int, jalkeen=None) -> int:
     """Ihmisen korjaamien vastausten määrä nyt mukana olevilla kursseilla (kuten
     raportin tilastot, hae_vastaukset(vain_mukana=True)); COUNT, ei rivinoutoa.
+    Säilytetty hyväksyntä (vastaukset.sailyta_hyvaksytyt) ei ole korjaus.
     jalkeen annettuna vain sen jälkeen tehdyt/muokatut."""
     aika_sql, params = (" AND v.Aikaleima > %s", (tid, jalkeen)) if jalkeen is not None else ("", (tid,))
     return int(_hae_arvo(
         "SELECT COUNT(*) FROM Vastaukset v"
         " JOIN Kurssiluokitus kl ON kl.TID = v.TID AND kl.KID = v.KID AND kl.Mukana = 1"
-        f" WHERE v.TID = %s AND v.Malli IS NULL{aika_sql}", params,
+        f" WHERE v.TID = %s AND v.Malli IS NULL AND v.HyvaksyjaNimi IS NULL{aika_sql}", params,
     ))
 
 

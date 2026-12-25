@@ -7,23 +7,31 @@ const KIELI_SUOMI = {
   "urn:code:language:sv": "ruotsi",
 };
 
+// Ensimmäinen ei-tyhjä kieliversio; sama järjestys kuin LLM:lle (kieliketju, llm/kurssimuoto.py).
+function _kieliketju(arvo, avaimet) {
+  return avaimet.map((a) => arvo?.[a]).find((t) => t?.trim()) || "";
+}
+
 function _monikielinen(arvo) {
-  if (arvo && typeof arvo === "object") return arvo.fi || arvo.en || "";
+  if (arvo && typeof arvo === "object") return _kieliketju(arvo, ["fi", "sv", "en"]);
   return arvo || "";
 }
+
+const _peppiTeksti = (arvo) => _kieliketju(arvo, ["valueFi", "valueSv", "valueEn"]);
 
 // Peppi: contentList-rakenne nimetyillä osioilla
 function peppiKuvausOsat(data) {
   return (data.contentList || [])
-    .filter((o) => (o.content?.valueFi || "").trim())
     .map((o) => ({
-      otsikko: o.title?.valueFi || "",
-      sisalto: puhdistaHtml((o.content?.valueFi || "").replace(/\n/g, "<br>")),
-    }));
+      otsikko: _peppiTeksti(o.title),
+      sisalto: puhdistaHtml(_peppiTeksti(o.content).replace(/\n/g, "<br>")),
+    }))
+    .filter((o) => o.sisalto);
 }
 
 // Sisu: KORI-rajapinnan kentät kartoitettuna samoihin osioihin kuin Peppi
-function sisuKuvausOsat(data) {
+// linkitetytEsitiedot: palvelimen muotoilema teksti (nimet kannasta), sama kuin LLM:lle
+function sisuKuvausOsat(data, linkitetytEsitiedot) {
   const osat = [];
   const lisaa = (otsikko, sisalto) => {
     if (sisalto && sisalto.trim()) osat.push({ otsikko, sisalto: puhdistaHtml(sisalto) });
@@ -35,7 +43,10 @@ function sisuKuvausOsat(data) {
     "Suoritustavat",
     (data.completionMethods || []).map((c) => _monikielinen(c.description)).filter(Boolean).join("<br>"),
   );
-  lisaa("Esitietovaatimukset", _monikielinen(data.prerequisites));
+  lisaa(
+    "Esitietovaatimukset",
+    [_monikielinen(data.prerequisites), tekstiHtml(linkitetytEsitiedot)].filter(Boolean).join("<br>"),
+  );
   lisaa("Oppimateriaalit", _monikielinen(data.learningMaterial));
   lisaa(
     "Kurssikirjallisuus",
@@ -63,7 +74,7 @@ async function avaaModaali(kid, avain = kurssiAvain(kid)) {
   if (kurssi.OpsKuvaus) {
     try {
       const data = JSON.parse(kurssi.OpsKuvaus);
-      const osat = koulu?.OpsTyyppi === "Sisu" ? sisuKuvausOsat(data) : peppiKuvausOsat(data);
+      const osat = koulu?.OpsTyyppi === "Sisu" ? sisuKuvausOsat(data, kurssi.LinkitetytEsitiedot) : peppiKuvausOsat(data);
       kuvaus = osat.length
         ? osat.map((o) => `<strong>${escapeHtml(o.otsikko)}</strong><br>${o.sisalto}`).join("<hr>")
         : "—";

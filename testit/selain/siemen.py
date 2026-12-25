@@ -66,7 +66,7 @@ def tayta(kursori):
         for i in range(KURSSEJA):
             nimi = f"{r.choice(ALKUSANAT)} {r.choice(LOPPUSANAT)} {r.randint(1, 999)}"
             perus = (kkid, f"L{kkid}_{i}", f"K{kkid}{i:03d}", nimi, r.choice(TASOT), r.choice(OPPIAINEET),
-                     str(r.choice([2, 3, 5, 5, 5, 10])))
+                     r.choice(["2", "3", "5", "5", "3–5", "10"]))
             versiot = ["2026-2027"] + (["2025-2027"] if i % 5 == 0 else [])
             for vuosi in versiot:
                 kid += 1

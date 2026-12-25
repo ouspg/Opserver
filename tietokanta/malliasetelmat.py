@@ -3,6 +3,7 @@ LLM-kutsujen kirjanpito (migraatio_027, mallivertailu.md vaihe 1)."""
 from tietokanta.yhteys import yhteys
 from tietokanta._yhteiset import _hae_kaikki, _suorita
 from tietokanta.llmluokitukset import koosta_luokitukset
+from tietokanta.vastaukset import sailyta_hyvaksytyt
 
 PONNISTUKSET = ("minimal", "low", "medium", "high")
 
@@ -53,19 +54,15 @@ def aseta_asetelmat(tid: int, asetelmat: list[dict]) -> None:
 
     TMID:llinen rivi säilyy (vain järjestys päivittyy — asetukset ovat lukittuja,
     muutos = uusi asetelma); TMID:tön lisätään; listasta puuttuvat poistetaan
-    tuloksineen (CASCADE), ja luokitukset koostetaan jäljelle jääneistä.
+    tuloksineen (CASCADE; ihmisen hyväksymät vastaukset säilyvät), ja luokitukset koostetaan jäljelle jääneistä.
     Yksi yhteys = yksi transaktio.
     """
     with yhteys() as yht:
         with yht.cursor() as kursori:
             sailyvat = [a["TMID"] for a in asetelmat if a.get("TMID")]
-            if sailyvat:
-                kursori.execute(
-                    f"DELETE FROM TutkimusMalli WHERE TID = %s AND TMID NOT IN ({','.join(['%s'] * len(sailyvat))})",
-                    (tid, *sailyvat),
-                )
-            else:
-                kursori.execute("DELETE FROM TutkimusMalli WHERE TID = %s", (tid,))
+            poistuvat = f"TMID NOT IN ({','.join(['%s'] * len(sailyvat))})" if sailyvat else "TMID IS NOT NULL"
+            sailyta_hyvaksytyt(kursori, f"v.TID = %s AND v.{poistuvat}", (tid, *sailyvat))
+            kursori.execute(f"DELETE FROM TutkimusMalli WHERE TID = %s AND {poistuvat}", (tid, *sailyvat))
             if kursori.rowcount:
                 koosta_luokitukset(kursori, tid)
             for jarjestys, a in enumerate(asetelmat):

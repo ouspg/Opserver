@@ -41,6 +41,16 @@ def test_api_kurssi_palauttaa_ops_kuvauksen():
     assert vastaus.json()["OpsKuvaus"] is not None
 
 
+def test_api_kurssi_linkitetyt_esitiedot_nimineen():
+    ops = ('{"compulsoryFormalPrerequisites": [{"prerequisites": '
+           '[{"type": "CourseUnit", "courseUnitGroupId": "g1"}]}]}')
+    with patch("tietokanta.mallit.hae_kurssi", return_value={**KURSSI, "OpsKuvaus": ops}), \
+         patch("tietokanta.mallit.hae_kurssinimet_ryhmille", return_value={"g1": "T1 Eka"}) as nimet:
+        data = asiakas.get("/api/kurssit/1").json()
+    nimet.assert_called_once_with({"g1"})
+    assert data["LinkitetytEsitiedot"] == "Pakolliset esitietokurssit:\n- T1 Eka"
+
+
 def test_api_kurssi_404_kun_ei_loydy():
     with patch("tietokanta.mallit.hae_kurssi", return_value=None):
         vastaus = asiakas.get("/api/kurssit/999")

@@ -19,14 +19,14 @@ def _aja(rivit):
 
 
 def test_korjaa_luokittelun_ja_sailyttaa_mallin_ja_tiivisteen():
-    rivit = [{"VasID": 9, "KysID": 1, "KID": 5, "Malli": "gemini", "Kehotetiiviste": "abc",
+    rivit = [{"VasID": 9, "KysID": 1, "KID": 5, "Malli": "gemini", "Kehotetiiviste": "abc", "TMID": 7,
               "Vastaus": '{"luokka": "Täysin", "perustelu": "Itsenäisesti suoritettavissa."}'}]
     (korjatut, ohitetut), aseta = _aja(rivit)
     assert (korjatut, ohitetut) == (1, 0)
-    tid, (rivi,) = aseta.call_args.args   # (kysid, kid, vastaus, malli, pisteet, luokka, lista, tiiviste)
+    tid, (rivi,) = aseta.call_args.args   # (kysid, kid, vastaus, malli, pisteet, luokka, lista, tiiviste, tmid)
     assert tid == 1 and rivi[:3] == (1, 5, "Itsenäisesti suoritettavissa.")
     assert rivi[5] == "Täysin"
-    assert rivi[3] == "gemini" and rivi[7] == "abc"  # alkuperäinen ajo säilyy
+    assert rivi[3] == "gemini" and rivi[7:] == ("abc", 7)  # alkuperäinen ajo säilyy
 
 
 def test_korjaa_asteikon_ja_listan():

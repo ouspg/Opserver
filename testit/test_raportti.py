@@ -351,6 +351,17 @@ class TestRakennaViestiArvioinnit:
 
 
 class TestAja:
+    @pytest.fixture(autouse=True)
+    def kiistat(self):
+        with patch("raportti.llmraportti.mallit.laske_kiistanalaiset_vastaukset", return_value=0) as m:
+            yield m
+
+    def test_aja_estyy_ratkaisemattomista_kiistoista(self, kiistat):
+        kiistat.return_value = 4
+        with patch("raportti.llmraportti.kutsu.kysy") as kysy, pytest.raises(ValueError, match="4 kiistanalaista"):
+            llmraportti.aja(TUTKIMUS)
+        kysy.assert_not_called()
+
     def test_aja_generoi_kaikki_osiot(self):
         with patch("raportti.llmraportti.mallit.hae_tilastot_yliopistoittain", return_value=TILASTOT), \
              patch("raportti.llmraportti.mallit.hae_kysymykset", return_value=KYSYMYKSET), \

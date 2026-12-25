@@ -151,8 +151,9 @@ ALTER TABLE Kurssiluokitus
   tai **`Mukana = NULL`, jos asetelmat ovat eri mieltä** (kiista odottaa ihmistä, ks. luku 4).
 - **Hyväksyntä (peukku) on vertailussa ihmisen päätös** siinä missä korjauskin: toinen malli ei tee
   hyväksytystä kurssista kiistaa eikä nollaa hyväksyntää.
-- Meta-suodatuksen uudelleenajo ("Kaikki") poistaa kurssien LLM-päätökset kaikilta asetelmilta ja
-  nollaa myös ihmisen päätöksen: kurssi ajetaan uudelleen, ja uusi päätös tulee voimaan.
+- **Ihmisen päätökset säilyvät kaikissa uudelleenajoissa.** Meta-suodatuksen uusinta ("Kaikki") ohittaa
+  ihmisen korjaamat ja hyväksymät kurssit, eikä uusi LLM-päätös nollaa hyväksyntää yhdenkään
+  tutkimuksen kohdalla. Muiden kurssien LLM-päätökset meta-suodatus poistaa kaikilta asetelmilta.
 - **Backfill** (migraatio): nykyiset LLM-päätökset kopioidaan tauluun `LlmLuokitus`
   alkuperäisellä tekoälytilalla, eli ensimmäisen `HitlKorjaus`-rivin käänteisellä, jos sellainen on.
   Meta-hylkäyksiä (`meta:`-peruste) ei kopioida, koska ne eivät ole LLM-päätöksiä eivätkä kuulu vertailuun.
@@ -172,20 +173,25 @@ ALTER TABLE Kurssiluokitus
 ```sql
 ALTER TABLE Vastaukset
   ADD COLUMN TMID int DEFAULT NULL,             -- NULL = ihmisen rivi
-  ADD COLUMN TmidAvain int AS (COALESCE(TMID, 0)) STORED,
   ADD FOREIGN KEY (TMID) REFERENCES TutkimusMalli(TMID) ON DELETE CASCADE,
   DROP INDEX uniikki_kys_kid_kayttaja,
-  ADD UNIQUE KEY uniikki_kys_kid_kayttaja_tmid (KysID, KID, KayttajaNimi, TmidAvain);
--- backfill: LLM-riveille TMID = tutkimuksen migraatiossa luotu asetelma
+  ADD UNIQUE KEY uniikki_kys_kid_kayttaja_tmid (KysID, KID, KayttajaNimi, (COALESCE(TMID, 0)));
+-- backfill: LLM-riveille TMID = saman mallin asetelma, muuten ensisijainen (migraatio 029)
 ```
 
-Generoitu sarake tarvitaan, koska NULL-arvoinen `TMID` (ihmisen rivi) ei osallistuisi
+Avaimessa on lauseke, koska NULL-arvoinen `TMID` (ihmisen rivi) ei osallistuisi
 uniikkiuteen ja ihmisen upsert rikkoutuisi. `Malli`-sarake jää LLM-riville tiedoksi, joten
 `Malli IS NULL` = ihmisen rivi -sääntö säilyy.
 
-- `llmarviointi.aja()`: työ selvitetään per asetelma (`_selvita_tyo` ja `hae_vastaus_tiivisteet`
-  saavat `tmid`:n) ja asetelmia ajetaan kuten luokittelussa.
-- `_arvioimattomat_ehto`, `hae_vastaukset` ja tilannenäkymät laskevat valmiuden per malli.
+- `llmarviointi.aja()`: työ selvitetään per asetelma (`_selvita_tyot`) ja asetelmat ajetaan
+  peräkkäin. Vertailussa mallit vastaavat myös ihmisen korjaamiin kysymyksiin, koska juuri niihin
+  malleja verrataan. Yhden mallin tutkimuksessa ihmisen korjaamia ei ajeta (kuten ennenkin).
+- Vertailussa kurssi on arvioitu, kun jokainen asetelma on vastannut jokaiseen kysymykseen
+  (`_arvioimattomat_ehto`).
+- **Hyväksytty vastaus säilyy:** ennen kuin LLM-rivi korvataan (uudelleenajo, testiajon siirto) tai
+  poistetaan (asetelman poisto), hyväksytty vastaus kopioidaan ihmisen riviksi
+  (`vastaukset.sailyta_hyvaksytyt`). Siinä on `HyvaksyjaNimi`, joten sitä ei lasketa korjaukseksi.
+- Asetelman poisto poistaa sen muut arviointivastaukset (CLIUI kysyy vahvistuksen).
 - `raportti/kysymystilastot.py` ja muut nykyiset tilastot käyttävät **lopullista vastausta**:
   ihmisen rivi, muuten ensisijaisen mallin rivi. Nykyinen raportti ei siis muutu.
 
@@ -253,6 +259,9 @@ Asteikossa mikä tahansa ero on kiista. Vertailussa raportoidaan lisäksi keskim
 absoluuttinen virhe (MAE).
 
 Kiistanalainen vastaus ilman ihmisen riviä estää etenemisen raporttiin ja tuomariajoon.
+Raportin esto (`llmraportti.kiistaesto`, vaihe 4) tarkistetaan vasta lista-arvojen yhdistämisen
+jälkeen, jotta kirjoitusasuerot eivät ole kiistoja. LLM-rivin hyväksyntä ei ratkaise kiistaa: se kertoo
+vain, että näytetty vastaus kelpaa. Uudelleenajossa säilytetty hyväksyntä on ihmisen rivi ja ratkaisee sen. Vastaamatta jättänyt asetelma ei tee kiistaa.
 
 **Peukutus** (laajentaa nykyistä `HyvaksyjaNimi`-sarakkeita):
 
@@ -354,8 +363,10 @@ Kun malleja on enemmän kuin yksi:
 - **Jäädytä syöte:** älä aja hakua koeajojen aikana, koska `KurssiKuvaus` päivittyisi kesken
   vertailun. Kehotteet pidetään samoina kaikille malleille (`Kehotetiiviste` sama), ja eräkoko on
   sama ja kirjataan.
-- **Alkuperäinen malli:** sen nykyiset vastaukset kelpaavat malliksi #1 vain, jos ne on tuotettu
-  nykyisellä kehotetiivisteellä. Muuten myös se ajetaan uudelleen.
+- **Kaikki ajot uudelleen (päätetty 23.12.2026):** myös alkuperäinen malli ajetaan uudelleen, koska
+  kurssiteksti on muuttunut (#141–#143) vaikka kehotetiiviste ei. Järjestys: lisää ensin kaikki
+  asetelmat, valitse sitten CLIUI:n Luokittele-valikosta "Aja kaikki LLM-ajot uudelleen", aja luokittelu,
+  ratkaise kiistat ja aja arviointi. Vertailussa mallit ajetaan myös ihmisen ratkaisemiin.
 - **Ankkurointiharha:** nykyinen HITL tehtiin mallin #1 vastaukset nähden, mikä voi suosia sitä.
   Tämä kirjataan validiteettiuhaksi. Lieventää voi esimerkiksi niin, että uudet HITL-päätökset
   tehdään näkemättä mallien nimiä.
@@ -379,7 +390,8 @@ Jokainen skeemaa muuttava PR päivittää `alustus.sql`:n (tai squashin), `tavoi
    Yhden mallin tutkimus toimii täsmälleen ennallaan, ja olemassa olevat testit menevät läpi.
 2. **Luokittelu per malli** (toteutettu, migraatio 028): `LlmLuokitus`, koostus, `AiMukana`, eteneminen estetty.
 3. **WebUI: kiistanalaiset kurssit** (toteutettu; LLM k/N, modaali, suodatin, molemmat listat).
-4. **Arviointi per malli**: `Vastaukset`-avain, vastaustason kiistat, sivukohtainen haku.
+4. **Arviointi per malli** (toteutettu, migraatio 029): `Vastaukset`-avain, vastaustason kiistat, sivukohtainen haku.
+   WebUI näyttää vaiheeseen 5 asti vain ensisijaisen mallin vastauksen eikä merkitse kiistoja.
 5. **WebUI: rinnakkaiset vastaukset + peukut + valitse oikeaksi.**
 6. **Arvioinnin arviointi** (CLIUI, täsmäys + tuomari + kalibrointi).
 7. **Mallivertailu**: `raportti/mallivertailu.py`, API, välilehti. Tuotantokokoinen suorituskykymittaus.

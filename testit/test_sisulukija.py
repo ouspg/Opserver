@@ -1,6 +1,7 @@
 import json
 import os
 from unittest.mock import patch, MagicMock, call
+import pytest
 import requests
 from tiedonhaku.sisulukija import SisuLukija, _muunna_taso, _fi
 
@@ -115,6 +116,21 @@ def test_jasenna_kurssi_perustiedot():
     assert kurssi["taso"] == "aine"
     assert kurssi["oppiaine"] == "Informaatioteknologian tiedekunta"
     assert kurssi["opintopisteet"] == "5"
+
+
+@pytest.mark.parametrize("laajuus, odotettu", [
+    ({"min": 3, "max": 5}, "3–5"),
+    ({"min": 2.5, "max": 5}, "2.5–5"),
+    ({"min": 0, "max": 5}, "0–5"),
+    ({"min": 5, "max": 5.0}, "5"),
+    ({"min": 5, "max": None}, "5"),
+    ({"max": 5}, "5"),
+    ({}, None),
+    (None, None),
+])
+def test_jasenna_kurssi_vaihteleva_laajuus(laajuus, odotettu):
+    assert _lukija()._jasenna_kurssi({"credits": laajuus}, {})["opintopisteet"] == odotettu
+
 
 # --- hae_kurssit ---
 

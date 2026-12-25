@@ -155,6 +155,7 @@ def test_arvioinnit_kurssikortteina(kayttaja):
     """Kurssi kortiksi: 'Nimi (Oppiaine) | 6op [A] 🌐', alla kukin kysymys otsikoineen ja
     Hyväksy/Korjaa vastauksen vieressä. Pitkä vastaus rajattu, napautus avaa (ei avaa kurssia)."""
     s = kayttaja(f"/tutkimukset/{SLUG}/arvioinnit", ARVIOINTI_RIVI, **PUHELIN)
+    s.wait_for_function("!arvioinnit_kesken")  # loput sivut rakentavat taulun uudelleen
     expect(s.locator("#tutkimus-arvioinnit-sisalto th.kysymys-sarake").first).to_be_hidden()
     _ei_vaakavieritysta(s)
     rivi = s.locator(ARVIOINTI_RIVI).first

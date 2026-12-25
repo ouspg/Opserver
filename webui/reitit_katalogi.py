@@ -3,6 +3,7 @@ import os
 from typing import Optional
 from fastapi import APIRouter, HTTPException
 
+from llm import kurssimuoto
 from tietokanta import mallit
 from tietokanta.valimuisti import ttl_valimuisti
 from webui.riippuvuudet import TutkimusSlugista
@@ -70,7 +71,8 @@ def api_kurssi(kid: int) -> dict:
     kurssi = mallit.hae_kurssi(kid)
     if kurssi is None:
         raise HTTPException(status_code=404, detail="Kurssia ei löydy")
-    return kurssi
+    nimet = mallit.hae_kurssinimet_ryhmille(kurssimuoto.esitietojen_ryhma_idt([kurssi]))
+    return {**kurssi, "LinkitetytEsitiedot": kurssimuoto.linkitetyt_esitiedot(kurssi["OpsKuvaus"], nimet)}
 
 
 @reititin.get("/api/tutkimukset")

@@ -118,6 +118,9 @@ class TestPuraVastaus:
         assert (vastaus, luokka) == ("Itsenäisesti suoritettavissa.", "Täysin")
 
 
+ASETELMA = {"TMID": 7, "Malli": "m", "Nimi": "m"}
+
+
 @pytest.fixture
 def aja_ymparisto():
     """Mockaa aja():n DB-, LLM- ja kehote-riippuvuudet oletusarvoilla (2 kurssia ×
@@ -128,16 +131,16 @@ def aja_ymparisto():
          patch("arviointi.llmarviointi.mallit.hae_valitut_kurssit", return_value=KURSSIT) as kurssit, \
          patch("arviointi.llmarviointi.mallit.hae_vastaus_tiivisteet", return_value={}) as olemassa, \
          patch("arviointi.llmarviointi.kutsu.kysy", return_value=LLM_VASTAUS) as kysy, \
-         patch("arviointi.llmarviointi.mallit.vaadi_ensisijainen_asetelma", return_value={"Malli": "m"}), \
+         patch("arviointi.llmarviointi.mallit.vaadi_asetelmat", return_value=[ASETELMA]) as asetelmat, \
          patch("arviointi.llmarviointi.mallit.aseta_vastaukset") as aseta, \
          patch("arviointi.llmarviointi.mallit.laske_kiistanalaiset", return_value=0) as kiistat, \
          patch("arviointi.llmarviointi._lue_jarjestelmakehote", return_value="system"):
-        yield SimpleNamespace(kiistat=kiistat, kysymykset=kysymykset, kurssit=kurssit, olemassa=olemassa,
+        yield SimpleNamespace(kiistat=kiistat, asetelmat=asetelmat, kysymykset=kysymykset, kurssit=kurssit, olemassa=olemassa,
                               kysy=kysy, aseta=aseta)
 
 
 def _tallennetut(mock) -> list[tuple]:
-    """aseta_vastaukset-kutsujen rivit: (kysid, kid, vastaus, malli, pisteet, luokka, lista, tiiviste)."""
+    """aseta_vastaukset-kutsujen rivit: (kysid, kid, vastaus, malli, pisteet, luokka, lista, tiiviste, tmid)."""
     return [r for c in mock.call_args_list for r in c.args[1]]
 
 
@@ -232,40 +235,57 @@ class TestAja:
             (1, 10): {"tiiviste": _tiiviste(KYSYMYKSET[0]), "vastattu": True},
             (1, 11): {"tiiviste": "vanha", "vastattu": True},
         }
-        assert llmarviointi.laske_tyomaara(TUTKIMUS) == (1, 0, 1)   # uudet, täydennettävät, muuttuneet
+        assert llmarviointi.laske_tyomaara(llmarviointi._selvita_tyot(TUTKIMUS)) == (1, 0, 1)   # uudet, täydennettävät, muuttuneet
 
     def test_kysymystiivisteet_ei_hae_kursseja_eika_vastauksia(self, aja_ymparisto):
         """Kevyt tiivistehaku käyttää vain hae_kysymykset — ei kurssien/vastausten
-        latausta (jota täysi _selvita_tyo tekisi turhaan tiivisteitä varten)."""
+        latausta (jota täysi _selvita_tyot tekisi turhaan tiivisteitä varten)."""
         tiivisteet = llmarviointi._kysymystiivisteet(TUTKIMUS)
         assert set(tiivisteet) == {10, 11}                       # KysID:t
         assert all(len(t) == 64 for t in tiivisteet.values())
         aja_ymparisto.kurssit.assert_not_called()
         aja_ymparisto.olemassa.assert_not_called()
 
-    def test_laske_tyomaara_esilasketulla_tiedolla_ei_hae_uudelleen(self):
-        """Annettu tieto → ei uutta _selvita_tyo-hakua (ei kurssien/vastausten latausta)."""
+    def test_laske_tyomaara_erottaa_taydennyksen(self):
         tieto = {"kysymykset": KYSYMYKSET,
                  "kys_tiiviste": {10: "x10", 11: "x11"},
                  "olemassa": {(1, 10): {"tiiviste": "x10", "vastattu": True}},
                  "tyo": {1: [KYSYMYKSET[1]], 2: list(KYSYMYKSET)}}
-        with patch("arviointi.llmarviointi._selvita_tyo") as mock_selvita:
-            uudet, taydennettavat, muuttuneet = llmarviointi.laske_tyomaara(TUTKIMUS, tieto=tieto)
-        mock_selvita.assert_not_called()
         # kurssi 1: kysymys 11 vain puuttuu (10 ajan tasalla) → täydennys; kurssi 2: uusi
-        assert (uudet, taydennettavat, muuttuneet) == (1, 1, 0)
+        assert llmarviointi.laske_tyomaara([tieto]) == (1, 1, 0)
+        assert llmarviointi.laske_tyomaara([tieto, tieto]) == (2, 2, 0)   # vertailu: asetelmien summa
 
     def test_aja_esilasketulla_tiedolla_ei_hae_kursseja(self, aja_ymparisto):
-        """aja(tieto=...) ei kutsu _selvita_tyo:tä → ei hae_valitut_kurssit-latausta."""
-        tieto = {"kysymykset": KYSYMYKSET, "jarjestelma": "system",
+        """aja(tyot=...) ei kutsu _selvita_tyot:tä → ei hae_valitut_kurssit-latausta."""
+        tieto = {"asetelma": ASETELMA, "kysymykset": KYSYMYKSET, "jarjestelma": "system",
                  "kys_tiiviste": {k["KysID"]: _tiiviste(k) for k in KYSYMYKSET},
                  "arviointikehote": TUTKIMUS["Arviointikehote"],
                  "kurssi_kartta": {k["KID"]: k for k in KURSSIT},
                  "olemassa": {}, "tyo": {1: list(KYSYMYKSET), 2: list(KYSYMYKSET)}}
-        assert llmarviointi.aja(TUTKIMUS, tieto=tieto) == 2
+        assert llmarviointi.aja(TUTKIMUS, tyot=[tieto]) == 2
         assert len(_tallennetut(aja_ymparisto.aseta)) == 4          # 2 kurssia × 2 kysymystä
         for m in (aja_ymparisto.kysymykset, aja_ymparisto.kurssit, aja_ymparisto.olemassa):
             m.assert_not_called()
+
+
+class TestVertailu:
+    ASETELMAT = [ASETELMA, {"TMID": 8, "Malli": "n", "Nimi": "n · high"}]
+
+    def test_kukin_asetelma_kysytaan_ja_tallennetaan_omanaan(self, aja_ymparisto):
+        aja_ymparisto.asetelmat.return_value = self.ASETELMAT
+        edistyminen = []
+        assert llmarviointi.aja(TUTKIMUS, lambda n, y, e, et, ti: edistyminen.append((n, y, e, et, ti["malli"]))) == 4
+        assert [c.kwargs["asetelma"]["TMID"] for c in aja_ymparisto.kysy.call_args_list] == [7, 8]
+        assert {(r[3], r[8]) for r in _tallennetut(aja_ymparisto.aseta)} == {("m", 7), ("n", 8)}
+        assert edistyminen == [(0, 4, 1, 2, "m"), (2, 4, 1, 2, "m"), (2, 4, 2, 2, "n · high"), (4, 4, 2, 2, "n · high")]
+        # Kurssit haetaan kerran, vastausten tila asetelmittain
+        assert aja_ymparisto.kurssit.call_count == 1
+        assert [c.args[1]["TMID"] for c in aja_ymparisto.olemassa.call_args_list] == [7, 8]
+
+    def test_yksi_asetelma_kayttaa_lopullisia_vastauksia(self, aja_ymparisto):
+        """Ihmisen korjaama pari ohitetaan vain, kun ei vertailla."""
+        llmarviointi.aja(TUTKIMUS)
+        assert aja_ymparisto.olemassa.call_args.args[1] is None
 
 
 class TestLuokitteleVirhe:
@@ -374,45 +394,45 @@ class TestTallennaTulokset:
         with patch("arviointi.llmarviointi.mallit.aseta_vastaukset") as mock_aseta:
             ks = [{"KysID": 10, "Luokittelu": "vapaa_teksti", "LuokitteluMaarittely": None}]
             tulokset = [{"id": 1, "vastaukset": ["Hyvä kurssi"]}]
-            llmarviointi._tallenna_tulokset(1, tulokset, ks, "testimalli")
-        mock_aseta.assert_called_once_with(1, [(10, 1, "Hyvä kurssi", "testimalli", None, None, None, None)])
+            llmarviointi._tallenna_tulokset(1, tulokset, ks, {"Malli": "testimalli", "TMID": 7})
+        mock_aseta.assert_called_once_with(1, [(10, 1, "Hyvä kurssi", "testimalli", None, None, None, None, 7)])
 
     def test_luokittelu_purkaa_luokan_ja_perustelun(self):
         with patch("arviointi.llmarviointi.mallit.aseta_vastaukset") as mock_aseta:
             ks = [{"KysID": 11, "Luokittelu": "luokittelu", "LuokitteluMaarittely": {}}]
             tulokset = [{"id": 1, "vastaukset": [{"luokka": "korkea", "perustelu": "Koska..."}]}]
-            llmarviointi._tallenna_tulokset(1, tulokset, ks, "malli")
-        mock_aseta.assert_called_once_with(1, [(11, 1, "Koska...", "malli", None, "korkea", None, None)])
+            llmarviointi._tallenna_tulokset(1, tulokset, ks, {"Malli": "malli", "TMID": 7})
+        mock_aseta.assert_called_once_with(1, [(11, 1, "Koska...", "malli", None, "korkea", None, None, 7)])
 
     def test_asteikko_purkaa_pisteet_ja_perustelun(self):
         with patch("arviointi.llmarviointi.mallit.aseta_vastaukset") as mock_aseta:
             ks = [{"KysID": 12, "Luokittelu": "asteikko", "LuokitteluMaarittely": {}}]
             tulokset = [{"id": 1, "vastaukset": [{"pisteet": 4, "perustelu": "Erittäin hyvä"}]}]
-            llmarviointi._tallenna_tulokset(1, tulokset, ks, "malli")
-        mock_aseta.assert_called_once_with(1, [(12, 1, "Erittäin hyvä", "malli", 4.0, None, None, None)])
+            llmarviointi._tallenna_tulokset(1, tulokset, ks, {"Malli": "malli", "TMID": 7})
+        mock_aseta.assert_called_once_with(1, [(12, 1, "Erittäin hyvä", "malli", 4.0, None, None, None, 7)])
 
     def test_fallback_merkkijono_strukturoidulle(self):
         """LLM palauttaa merkkijonon vaikka odotettiin objektia — tallennetaan sellaisenaan."""
         with patch("arviointi.llmarviointi.mallit.aseta_vastaukset") as mock_aseta:
             ks = [{"KysID": 11, "Luokittelu": "luokittelu", "LuokitteluMaarittely": {}}]
             tulokset = [{"id": 1, "vastaukset": ["korkea"]}]
-            llmarviointi._tallenna_tulokset(1, tulokset, ks, "malli")
-        mock_aseta.assert_called_once_with(1, [(11, 1, "korkea", "malli", None, None, None, None)])
+            llmarviointi._tallenna_tulokset(1, tulokset, ks, {"Malli": "malli", "TMID": 7})
+        mock_aseta.assert_called_once_with(1, [(11, 1, "korkea", "malli", None, None, None, None, 7)])
 
     def test_lista_purkaa_kohdat_ja_perustelun(self):
         with patch("arviointi.llmarviointi.mallit.aseta_vastaukset") as mock_aseta:
             ks = [{"KysID": 13, "Luokittelu": "lista", "LuokitteluMaarittely": {}}]
             tulokset = [{"id": 1, "vastaukset": [
                 {"kohdat": ["Matematiikka", "Ohjelmointi"], "perustelu": "Opetussuunnitelman mukaan"}]}]
-            llmarviointi._tallenna_tulokset(1, tulokset, ks, "malli")
-        mock_aseta.assert_called_once_with(1, [(13, 1, "Opetussuunnitelman mukaan", "malli", None, None, ["Matematiikka", "Ohjelmointi"], None)])
+            llmarviointi._tallenna_tulokset(1, tulokset, ks, {"Malli": "malli", "TMID": 7})
+        mock_aseta.assert_called_once_with(1, [(13, 1, "Opetussuunnitelman mukaan", "malli", None, None, ["Matematiikka", "Ohjelmointi"], None, 7)])
 
     def test_lista_ei_kohtia_tallentaa_tyhjan_listan(self):
         with patch("arviointi.llmarviointi.mallit.aseta_vastaukset") as mock_aseta:
             ks = [{"KysID": 13, "Luokittelu": "lista", "LuokitteluMaarittely": {}}]
             tulokset = [{"id": 1, "vastaukset": [{"kohdat": [], "perustelu": "Ei esitietoja"}]}]
-            llmarviointi._tallenna_tulokset(1, tulokset, ks, "malli")
-        mock_aseta.assert_called_once_with(1, [(13, 1, "Ei esitietoja", "malli", None, None, [], None)])
+            llmarviointi._tallenna_tulokset(1, tulokset, ks, {"Malli": "malli", "TMID": 7})
+        mock_aseta.assert_called_once_with(1, [(13, 1, "Ei esitietoja", "malli", None, None, [], None, 7)])
 
     def test_useita_kursseja_ja_kysymyksia(self):
         with patch("arviointi.llmarviointi.mallit.aseta_vastaukset") as mock_aseta:
@@ -424,7 +444,7 @@ class TestTallennaTulokset:
                 {"id": 1, "vastaukset": ["Teksti", {"pisteet": 3, "perustelu": "OK"}]},
                 {"id": 2, "vastaukset": ["Toinen", {"pisteet": 5, "perustelu": "Erinomainen"}]},
             ]
-            llmarviointi._tallenna_tulokset(1, tulokset, ks, "m")
+            llmarviointi._tallenna_tulokset(1, tulokset, ks, ASETELMA)
         assert len(mock_aseta.call_args.args[1]) == 4
 
 
@@ -453,13 +473,14 @@ class TestHitlEiYliajeta:
         assert llmarviointi._tarvitsee_ajon(tila, "uusi") is True
 
 
-def test_selvita_tyo_ei_lataa_kuvauksia():
+def test_selvita_tyot_ei_lataa_kuvauksia():
     """Työmäärä lasketaan KID:istä — kaikkien mukana-kurssien OpsKuvauksia ei vedetä."""
     with patch("arviointi.llmarviointi.mallit.hae_kysymykset", return_value=KYSYMYKSET), \
          patch("arviointi.llmarviointi.mallit.hae_valitut_kurssit", return_value=KURSSIT) as mock_valitut, \
          patch("arviointi.llmarviointi.mallit.hae_vastaus_tiivisteet", return_value={}), \
+         patch("arviointi.llmarviointi.mallit.vaadi_asetelmat", return_value=[ASETELMA]), \
          patch("arviointi.llmarviointi._lue_jarjestelmakehote", return_value="system"):
-        llmarviointi._selvita_tyo(TUTKIMUS)
+        llmarviointi._selvita_tyot(TUTKIMUS)
     assert mock_valitut.call_args.kwargs["kuvaukset"] is False
 
 

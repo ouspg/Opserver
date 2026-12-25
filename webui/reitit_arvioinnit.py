@@ -22,9 +22,8 @@ def api_tutkimus_arvioinnit(tutkimus: TutkimusSlugista, sivu: int = 0, koko: Opt
     else:
         kurssit = mallit.hae_valitut_kurssit(tid, raja=koko, siirto=sivu * koko, kuvaukset=False)
         yhteensa = mallit.laske_valitut_kurssit(tid)
-    # ponytail: vastaukset haetaan koko tutkimukselle joka sivulla (~1600 lyhyttä riviä,
-    # ms-luokkaa); rajaa KID-listalla jos vastausmäärä kasvaa kertaluokkia.
-    vastaukset_lista = mallit.hae_vastaukset(tid)   # LLM- ja ihmisen rivit samassa haussa
+    # LLM- ja ihmisen rivit samassa haussa, vain tämän sivun kursseille
+    vastaukset_lista = mallit.hae_vastaukset(tid, kidit=None if koko is None else [k["KID"] for k in kurssit])
 
     # Nykyiset kysymystiivisteet: tunnistavat vastaukset jotka on generoitu
     # vanhentuneeseen kysymykseen/kehotteeseen (ennen seuraavaa LLM-ajoa).
@@ -39,12 +38,12 @@ def api_tutkimus_arvioinnit(tutkimus: TutkimusSlugista, sivu: int = 0, koko: Opt
         if v.get("Malli") is None:
             hitl_lista.append(v)  # ihmisen korjaus → korjaus_kartta
             continue
-        kid = v["KID"]
-        if kid not in vastaus_kartta:
-            vastaus_kartta[kid] = {}
+        per_kysymys = vastaus_kartta.setdefault(v["KID"], {})
+        if v["KysID"] in per_kysymys:
+            continue  # vertailu: ensisijaisin asetelma on ensin
         on_vastaus = (bool((v.get("Vastaus") or "").strip()) or v.get("Luokka") is not None
                       or v.get("Pisteet") is not None or v.get("Lista") is not None)
-        vastaus_kartta[kid][v["KysID"]] = {
+        per_kysymys[v["KysID"]] = {
             "vastaus": v.get("Vastaus") or "",
             "luokka": v.get("Luokka"),
             "pisteet": v.get("Pisteet"),
@@ -68,6 +67,7 @@ def api_tutkimus_arvioinnit(tutkimus: TutkimusSlugista, sivu: int = 0, koko: Opt
             "pisteet": h.get("Pisteet"),
             "lista": h.get("Lista"),
             "nimi": h.get("KayttajaNimi") or "",
+            "hyvaksynta": h.get("HyvaksyjaNimi") is not None,  # uudelleenajossa säilytetty 👍, ei korjaus
             "juurisyy": h.get("Juurisyy"),
             "aikaleima": str(h.get("Aikaleima") or ""),
         }

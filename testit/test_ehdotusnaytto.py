@@ -86,7 +86,7 @@ class TestKuittaaEhdotukset:
 class TestGeneroi:
     TUTKIMUS = {"TID": 1, "LuokittelunNimi": "T"}
 
-    def _aja(self, kysymykset, kuittaukset, a_ehd=(), b_ehd=()):
+    def _aja(self, kysymykset, kuittaukset, a_ehd=(), b_ehd=(), kiistoja=0):
         scr = FakeScr([ord("x")] * 5)
         kuittaus = iter(kuittaukset)
         with patch("raportti.listanormalisointi.lista_kysymykset", return_value=kysymykset), \
@@ -97,9 +97,10 @@ class TestGeneroi:
                    return_value=(list(b_ehd), {11: {"a"}}, [])) as synonyymit, \
              patch("raportti.listasynonyymit.lue_kehote", return_value="KEH"), \
              patch("cliui.raporttinaytto.kuittaa_ehdotukset", side_effect=lambda *a: next(kuittaus)) as kuittaa, \
+             patch("raportti.llmraportti.mallit.laske_kiistanalaiset_vastaukset", return_value=kiistoja), \
              patch("raportti.llmraportti.aja", return_value=3) as aja:
             raporttinaytto._generoi(scr, self.TUTKIMUS)
-        return {"sovella": sovella, "tallenna": tallenna, "synonyymit": synonyymit,
+        return {"scr": scr, "sovella": sovella, "tallenna": tallenna, "synonyymit": synonyymit,
                 "kuittaa": kuittaa, "aja": aja}
 
     def test_ei_lista_kysymyksia_suoraan_raporttiin(self):
@@ -114,6 +115,13 @@ class TestGeneroi:
         assert m["tallenna"].call_args_list[0].args == (1, a)
         assert m["tallenna"].call_args_list[1].args == (1, b, {11: {"a"}}, "KEH")
         m["aja"].assert_called_once()
+
+    def test_kiistat_estavat_raportin_vasta_yhdistamisen_jalkeen(self):
+        a = _ehdotukset(1)
+        m = self._aja([{"KysID": 11}], [a], a_ehd=a, kiistoja=4)
+        assert m["tallenna"].call_count == 2          # listat yhdistettiin ennen tarkistusta
+        assert any("4 kiistanalaista" in t for _, t in m["scr"].kirjoitetut)
+        m["aja"].assert_not_called()
 
     def test_peruutus_a_vaiheessa_ei_muutoksia_eika_raporttia(self):
         m = self._aja([{"KysID": 11}], [None], a_ehd=_ehdotukset(1))

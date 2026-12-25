@@ -9,7 +9,19 @@ from tietokanta._yhteiset import (
     _hae_kaikki, _hae_sarake, _suorita, _json, VASTAUS_PAIVITYS,
 )
 from tietokanta.llmluokitukset import tallenna_llm_luokitukset
+from tietokanta.vastaukset import sailyta_hyvaksytyt
 from tietokanta.malliasetelmat import hae_asetelmat
+
+
+def _testiajon_asetelma(tid: int, malli: str | None) -> dict:
+    """Asetelma, jolle testiajon tulokset siirretään. ValueError, jos malli ei ole enää mukana.
+
+    ponytail: testitaulu ei tiedä ponnistusta/lämpötilaa; saman mallin asetelmista
+    valitaan ensimmäinen (testierä ajetaan aina ensisijaisella). TMID testitauluun, jos ei riitä."""
+    asetelma = next((a for a in hae_asetelmat(tid) if a["Malli"] == malli), None)
+    if asetelma is None:
+        raise ValueError(f"Testiajon malli {malli or '?'} ei ole enää tutkimuksen malliasetelmissa.")
+    return asetelma
 
 
 # --- Luokittelun testierät ---
@@ -64,10 +76,7 @@ def poista_testiajo_luokittelu(ajo: str) -> int:
 def siirra_testiajo_luokittelu(ajo: str) -> int:
     """Siirtää testiajon luokitukset varsinaiseen aineistoon sen asetelman päätöksinä,
     jolla on testiajon malli. Säilyttää Kehotetiivisteen, joten siirretyt tunnistetaan
-    ajantasaisiksi. Palauttaa siirrettyjen kurssien määrän.
-
-    ponytail: testitaulu ei tiedä ponnistusta/lämpötilaa; saman mallin asetelmista
-    valitaan ensimmäinen (testierä ajetaan aina ensisijaisella). TMID testitauluun, jos ei riitä."""
+    ajantasaisiksi. Palauttaa siirrettyjen kurssien määrän."""
     rivit = _hae_kaikki(
         """SELECT TID, KID, Mukana, Luokitteluperuste, Malli, Kehotetiiviste
            FROM Kurssiluokitus_testi WHERE Ajo = %s AND Mukana IS NOT NULL""",
@@ -75,11 +84,8 @@ def siirra_testiajo_luokittelu(ajo: str) -> int:
     )
     if not rivit:
         return 0
-    tid, malli = rivit[0]["TID"], rivit[0]["Malli"]
-    asetelma = next((a for a in hae_asetelmat(tid) if a["Malli"] == malli), None)
-    if asetelma is None:
-        raise ValueError(f"Testiajon malli {malli or '?'} ei ole enää tutkimuksen malliasetelmissa.")
-    tallenna_llm_luokitukset(tid, asetelma,
+    tid = rivit[0]["TID"]
+    tallenna_llm_luokitukset(tid, _testiajon_asetelma(tid, rivit[0]["Malli"]),
                              [(r["KID"], r["Mukana"], r["Luokitteluperuste"]) for r in rivit],
                              tiiviste=rivit[0]["Kehotetiiviste"])
     return len(rivit)
@@ -105,7 +111,8 @@ def aseta_testivastaus(ajo: str, erakoko: int, tid: int, kysid: int, kid: int, v
 
 def hae_siirrettavat_ajot_arviointi(tid: int, tiivisteet: list[str]) -> list[str]:
     """Testiajot, joiden vastauksia (nykyisillä kysymystiivisteillä) ei vielä ole
-    siirretty varsinaiseen Vastaukset-tauluun → siirto säästäisi tokeneita."""
+    siirretty varsinaiseen Vastaukset-tauluun → siirto säästäisi tokeneita.
+    Vain ajot, joiden malli on yhä tutkimuksen asetelmissa (muita ei voi siirtää)."""
     if not tiivisteet:
         return []
     paikat = ",".join(["%s"] * len(tiivisteet))
@@ -114,7 +121,9 @@ def hae_siirrettavat_ajot_arviointi(tid: int, tiivisteet: list[str]) -> list[str
             FROM Vastaukset_testi vt
             LEFT JOIN Vastaukset v
               ON v.KysID = vt.KysID AND v.KID = vt.KID AND v.Kehotetiiviste = vt.Kehotetiiviste
+                 AND v.Malli = vt.Malli
             WHERE vt.TID = %s AND vt.Kehotetiiviste IN ({paikat}) AND v.VasID IS NULL
+              AND EXISTS (SELECT 1 FROM TutkimusMalli tm WHERE tm.TID = vt.TID AND tm.Malli = vt.Malli)
             ORDER BY vt.Ajo""",
         (tid, *tiivisteet),
     )
@@ -137,19 +146,25 @@ def poista_testiajo_arviointi(ajo: str) -> int:
 
 
 def siirra_testiajo_arviointi(ajo: str) -> int:
-    """Siirtää testiajon vastaukset varsinaiseen Vastaukset-tauluun (upsert).
-    Säilyttää Kehotetiivisteen, joten siirretyt tunnistetaan ajantasaisiksi.
+    """Siirtää testiajon vastaukset varsinaiseen Vastaukset-tauluun (upsert) sen
+    asetelman vastauksiksi, jolla on testiajon malli. Säilyttää Kehotetiivisteen, joten siirretyt tunnistetaan ajantasaisiksi.
     Palauttaa siirrettyjen vastausten määrän."""
+    ajot = _hae_kaikki(
+        "SELECT TID, MIN(Malli) AS Malli, COUNT(*) AS Lkm FROM Vastaukset_testi WHERE Ajo = %s GROUP BY TID", (ajo,))
+    if not ajot:
+        return 0
+    asetelma = _testiajon_asetelma(ajot[0]["TID"], ajot[0]["Malli"])
     with yhteys() as yht:
         with yht.cursor() as kursori:
-            kursori.execute("SELECT COUNT(*) FROM Vastaukset_testi WHERE Ajo = %s", (ajo,))
-            maara = kursori.fetchone()[0]
+            sailyta_hyvaksytyt(
+                kursori, "v.TMID = %s AND (v.KysID, v.KID) IN (SELECT KysID, KID FROM Vastaukset_testi WHERE Ajo = %s)",
+                (asetelma["TMID"], ajo))
             kursori.execute(
                 """INSERT INTO Vastaukset
-                       (TID, KysID, KID, Vastaus, Malli, Pisteet, Luokka, Lista, Kehotetiiviste)
-                   SELECT TID, KysID, KID, Vastaus, Malli, Pisteet, Luokka, Lista, Kehotetiiviste
+                       (TID, KysID, KID, Vastaus, Malli, Pisteet, Luokka, Lista, Kehotetiiviste, TMID)
+                   SELECT TID, KysID, KID, Vastaus, Malli, Pisteet, Luokka, Lista, Kehotetiiviste, %s
                    FROM Vastaukset_testi WHERE Ajo = %s
                    """ + VASTAUS_PAIVITYS,
-                (ajo,),
+                (asetelma["TMID"], ajo),
             )
-            return maara
+    return ajot[0]["Lkm"]

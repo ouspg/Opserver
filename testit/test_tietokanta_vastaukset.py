@@ -18,8 +18,8 @@ class TestHaeArvioimattomat:
         assert "k.KKID IN" in sql and "vuosirajaus" in sql
         # GROUP BY -aggregaatti, ei per-rivi korreloitua alikyselyä
         assert "GROUP BY" in sql
-        # kaksi tid:tä (Kurssiluokitus- ja Kysymykset-JOIN), sitten rajausparametrit
-        assert list(params) == [1, 1, 4, 2024, 2025]
+        # neljä tid:tä (Kurssiluokitus, Kysymykset, TutkimusMalli, mallien määrä), sitten rajausparametrit
+        assert list(params) == [1, 1, 1, 1, 4, 2024, 2025]
 
     def test_laske_arvioimattomat_laskee_ei_hae_riveja(self, mock_yhteys):
         """Tilannesivu tarvitsee vain lukumäärän → COUNT(*), ei SELECT k.* (ei vedä
@@ -33,7 +33,7 @@ class TestHaeArvioimattomat:
         sql, params = kursori.execute.call_args[0]
         assert "SELECT COUNT(*)" in sql and "SELECT k.*" not in sql
         assert "GROUP BY" in sql
-        assert list(params) == [1, 1, 4, 2024, 2025]
+        assert list(params) == [1, 1, 1, 1, 4, 2024, 2025]
 
 
 class TestHitlVastaukset:
@@ -83,6 +83,12 @@ class TestHitlVastaukset:
         assert "MD5(v.Lista)" in kursori.execute.call_args[0][0]
 
 
+def _testiajo(kursori):
+    """siirra_testiajo_arviointi: ajon tiedot, sitten tutkimuksen asetelmat."""
+    kursori.description = [("TID",), ("Malli",), ("Lkm",), ("TMID",)]
+    kursori.fetchall.return_value = [(1, "m", 3, 7)]
+
+
 class TestHitlRivitEivatSotkeLaskentaa:
     """LLM- ja HITL-rivi ovat samalla (KID, KysID) -parilla (migraatio_022);
     laskennat eivät saa laskea paria kahdesti eikä HITL-riviä LLM-riviksi."""
@@ -92,7 +98,7 @@ class TestHitlRivitEivatSotkeLaskentaa:
         kursori.fetchone.return_value = (0,)
         mallit.laske_arvioimattomat(1)
         sql, _ = kursori.execute.call_args[0]
-        assert "COUNT(DISTINCT v.KysID) < COUNT(DISTINCT ky.KysID)" in sql
+        assert "COUNT(DISTINCT v.KysID, COALESCE(tm.TMID, 0)) < COUNT(DISTINCT ky.KysID" in sql
 
     def test_raakana_tallennetut_ohittaa_ihmisen_rivit(self, mock_yhteys):
         yht, kursori = mock_yhteys
@@ -105,7 +111,7 @@ class TestHitlRivitEivatSotkeLaskentaa:
     def test_testiajon_siirto_asettaa_tidin(self, mock_yhteys):
         from tietokanta import testimallit
         yht, kursori = mock_yhteys
-        kursori.fetchone.return_value = (3,)
+        _testiajo(kursori)
         testimallit.siirra_testiajo_arviointi("ajo1")
         sql, _ = kursori.execute.call_args[0]
         assert "INSERT INTO Vastaukset\n                       (TID, KysID" in sql or "(TID, KysID" in sql
@@ -115,7 +121,7 @@ class TestHitlRivitEivatSotkeLaskentaa:
         """Siirretty LLM-tulos ei saa periä vanhan tuloksen hyväksyntää (kuten aseta_*)."""
         from tietokanta import testimallit
         yht, kursori = mock_yhteys
-        kursori.fetchone.return_value = (3,)
+        _testiajo(kursori)
         testimallit.siirra_testiajo_arviointi("ajo1")
         assert "HyvaksyjaNimi = NULL" in kursori.execute.call_args[0][0]
 

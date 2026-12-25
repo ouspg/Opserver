@@ -166,8 +166,9 @@ class TestTutkimuksenTilanne:
 class TestKurssiluokitus:
     def test_aseta_luokitukset_monirivinen_upsert(self, mock_yhteys):
         yht, kursori = mock_yhteys
-        mallit.aseta_luokitukset(1, [(7, True, "Relevantti"), (8, None, "meta: odottaa")], "m", tiiviste="t")
-        poisto, lisays = (c.args for c in kursori.execute.call_args_list)
+        kursori.fetchall.return_value = [(9,)]   # ihmisen päättämä: ei poisteta eikä korvata
+        mallit.aseta_luokitukset(1, [(7, True, "Relevantti"), (9, False, "x"), (8, None, "meta: odottaa")], "m", tiiviste="t")
+        _, poisto, lisays = (c.args for c in kursori.execute.call_args_list)
         assert "DELETE FROM LlmLuokitus" in poisto[0] and poisto[1] == (1, 7, 8)
         sql, params = lisays
         assert "INSERT INTO Kurssiluokitus" in sql and sql.count("(%s,%s,%s,%s,%s,%s)") == 2
@@ -177,7 +178,7 @@ class TestKurssiluokitus:
         """Iso erä pilkotaan (paketin koko), mutta yksi kierros per 500 riviä."""
         yht, kursori = mock_yhteys
         mallit.aseta_luokitukset(1, [(k, False, "x") for k in range(1201)])
-        assert kursori.execute.call_count == 4  # raakapäätösten poisto + 3 palaa
+        assert kursori.execute.call_count == 5  # ihmisen päätökset + raakapäätösten poisto + 3 palaa
 
     def test_hae_luokitukset_suodattaa_tid_ja_mukana(self, mock_yhteys):
         yht, kursori = mock_yhteys
@@ -221,7 +222,7 @@ class TestKurssiluokitus:
     def test_aseta_vastaus_nollaa_hyvaksynnan(self, mock_yhteys):
         """LLM:n uusi vastaus ei peri vanhan vastauksen peukutusta."""
         yht, kursori = mock_yhteys
-        mallit.aseta_vastaukset(1, [(3, 7, "x", "m", None, None, None, None)])
+        mallit.aseta_vastaukset(1, [(3, 7, "x", "m", None, None, None, None, 1)])
         sql = kursori.execute.call_args[0][0]
         assert "HyvaksyjaNimi = NULL" in sql and "HyvaksyjaSahkoposti = NULL" in sql
 

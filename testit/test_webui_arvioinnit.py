@@ -206,9 +206,21 @@ def test_api_tutkimus_arvioinnit_sivutettuna():
          patch("tietokanta.mallit.hae_kysymykset", return_value=[KYSYMYS]), \
          patch("tietokanta.mallit.hae_valitut_kurssit", return_value=[toinen]) as valitut, \
          patch("tietokanta.mallit.laske_valitut_kurssit", return_value=2), \
-         patch("tietokanta.mallit.hae_vastaukset", return_value=vastaukset):
+         patch("tietokanta.mallit.hae_vastaukset", return_value=vastaukset) as haku:
         data = asiakas.get("/api/tutkimukset/kyber-2025/arvioinnit?sivu=1&koko=1").json()
+    haku.assert_called_once_with(TUTKIMUS["TID"], kidit=[2])
     valitut.assert_called_once_with(TUTKIMUS["TID"], raja=1, siirto=1, kuvaukset=False)
     assert data["yhteensa"] == 2
     assert [k["KID"] for k in data["kurssit"]] == [2]
     assert data["kurssit"][0]["vastaukset"][0]["vastaus"] == "v2"
+
+
+def test_arvioinnit_nayttaa_vertailussa_ensisijaisen_mallin_vastauksen():
+    """hae_vastaukset antaa ensisijaisimman asetelman rivin ensin; muut eivät saa ylikirjoittaa sitä."""
+    rivit = [{"VasID": n, "KysID": 10, "KID": 1, "Vastaus": m, "Malli": m, "TMID": n} for n, m in ((1, "eka"), (2, "toka"))]
+    with patch("tietokanta.mallit.hae_tutkimus_slugilla", return_value=TUTKIMUS), \
+         patch("tietokanta.mallit.hae_kysymykset", return_value=[KYSYMYS]), \
+         patch("tietokanta.mallit.hae_valitut_kurssit", return_value=[KURSSI_MUKANA]), \
+         patch("tietokanta.mallit.hae_vastaukset", return_value=rivit):
+        data = asiakas.get("/api/tutkimukset/kyber-2025/arvioinnit").json()
+    assert data["kurssit"][0]["vastaukset"][0]["vastaus"] == "eka"

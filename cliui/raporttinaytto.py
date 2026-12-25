@@ -112,6 +112,10 @@ def _generoi(stdscr, tutkimus: dict) -> None:
         nayta_viesti(stdscr, "Keskeytetty — raporttia ei generoitu.", 3)
         return
     piirra_otsikko(stdscr, f"Raportti — {tutkimus['LuokittelunNimi']}")
+    # Vasta yhdistämisen jälkeen: listojen kirjoitusasuerot eivät ole kiistoja.
+    if esto := llmraportti.kiistaesto(tutkimus["TID"]):
+        nayta_viesti(stdscr, esto, 3)
+        return
     if muuttui:
         stdscr.addstr(2, 0, f"Lista-arvoja yhdistetty {muuttui} vastauksessa.")
     stdscr.addstr(3, 0, "Yhdistetään LLM:ään...")

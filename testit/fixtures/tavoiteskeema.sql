@@ -29,6 +29,7 @@
   CONSTRAINT `Vastaukset_ibfk_1` FOREIGN KEY (`KysID`) REFERENCES `Kysymykset` (`KysID`) ON DELETE CASCADE
   CONSTRAINT `Vastaukset_ibfk_2` FOREIGN KEY (`KID`) REFERENCES `Kurssi` (`KID`) ON DELETE CASCADE
   CONSTRAINT `Vastaukset_ibfk_3` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE
+  CONSTRAINT `Vastaukset_ibfk_4` FOREIGN KEY (`TMID`) REFERENCES `TutkimusMalli` (`TMID`) ON DELETE CASCADE
   CONSTRAINT `Vastaukset_testi_ibfk_1` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE
   CONSTRAINT `Vastaukset_testi_ibfk_2` FOREIGN KEY (`KysID`) REFERENCES `Kysymykset` (`KysID`) ON DELETE CASCADE
   CONSTRAINT `Vastaukset_testi_ibfk_3` FOREIGN KEY (`KID`) REFERENCES `Kurssi` (`KID`) ON DELETE CASCADE
@@ -44,8 +45,10 @@
   KEY `TID` (`TID`)
   KEY `TMID` (`TMID`)
   KEY `TMID` (`TMID`)
+  KEY `TMID` (`TMID`)
   KEY `Vastaukset_ibfk_2` (`KID`)
   KEY `idx_kkid_vuosi` (`KKID`,`VuosiAlku`,`VuosiLoppu`)
+  KEY `idx_ryhma` (`RyhmaId`)
   KEY `idx_tid_ajo` (`TID`,`Ajo`)
   KEY `idx_tid_ajo` (`TID`,`Ajo`)
   KEY `idx_tid_tmid_vaihe` (`TID`,`TMID`,`Vaihe`)
@@ -74,7 +77,7 @@
   PRIMARY KEY (`nimi`)
   UNIQUE KEY `uniikki_ajo_kys_kid` (`Ajo`,`KysID`,`KID`)
   UNIQUE KEY `uniikki_ajo_tid_kid` (`Ajo`,`TID`,`KID`)
-  UNIQUE KEY `uniikki_kys_kid_kayttaja` (`KysID`,`KID`,`KayttajaNimi`)
+  UNIQUE KEY `uniikki_kys_kid_kayttaja_tmid` (`KysID`,`KID`,`KayttajaNimi`,(coalesce(`TMID`,0)))
   UNIQUE KEY `uniikki_lahde_vuosi` (`KKID`,`LahdeId`,`Opetusvuosi`)
   UNIQUE KEY `uniikki_slug` (`Slug`)
   UNIQUE KEY `uniikki_tid_kid` (`TID`,`KID`)
@@ -184,6 +187,7 @@
   `Pisteet` float DEFAULT NULL
   `RID` int NOT NULL AUTO_INCREMENT
   `Raportointikehote` text
+  `RyhmaId` varchar(100) GENERATED ALWAYS AS (if(json_valid(`OpsKuvaus`),json_unquote(json_extract(`OpsKuvaus`,_utf8mb4'$.groupId')),NULL)) VIRTUAL
   `Sahkoposti` varchar(255) DEFAULT NULL
   `Sahkoposti` varchar(255) NOT NULL
   `Sahkoposti` varchar(255) NOT NULL DEFAULT ''
@@ -206,6 +210,7 @@
   `TID` int NOT NULL
   `TID` int NOT NULL AUTO_INCREMENT
   `TLID` int NOT NULL AUTO_INCREMENT
+  `TMID` int DEFAULT NULL
   `TMID` int DEFAULT NULL
   `TMID` int NOT NULL
   `TMID` int NOT NULL AUTO_INCREMENT
