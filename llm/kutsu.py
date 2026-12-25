@@ -198,9 +198,10 @@ def _laheta(perus_url: str, api_avain: str, malli: str, viesti: str, jarjestelma
             runko["usage"] = {"include": True}  # usage.cost kustannuskirjanpitoon
         if json_muoto:
             runko["response_format"] = {"type": "json_object"}
-            # Reititä vain tarjoajille jotka oikeasti tukevat response_formatia —
-            # muuten OpenRouter voi valita tarjoajan joka ohittaa sen ja palauttaa
-            # roskaa/tyhjää (ks. lokin "OpenInference"-502:t). OpenRouter-kohtainen.
+        if runko.keys() & {"response_format", "reasoning", "temperature"}:
+            # Reititä vain tarjoajille jotka oikeasti tukevat näitä — muuten OpenRouter voi
+            # valita tarjoajan joka ohittaa ne hiljaa: response_format → roskaa/tyhjää (ks. lokin
+            # "OpenInference"-502:t), ponnistus/lämpötila → asetelma ei ole se, mikä kirjataan.
             runko["provider"] = {"require_parameters": True}
         vastaus = requests.post(
             f"{perus_url.rstrip('/')}/chat/completions",

@@ -263,6 +263,14 @@ class TestKysy:
             _kysy("kysymys", asetelma={"Malli": "m", "Lampotila": 0.0})
         assert mock_post.call_args.kwargs["json"]["temperature"] == 0.0
 
+    def test_asetelman_asetukset_vain_niita_tukevalle_tarjoajalle(self):
+        """Muuten tarjoaja voisi ohittaa asetuksen hiljaa ja vertailu kirjaisi väärän asetelman."""
+        for lisa, vaaditaan in (({}, False), ({"Ajatteluponnistus": "low"}, True), ({"Lampotila": 0.0}, True)):
+            with patch.dict(os.environ, _ENV), \
+                 patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")) as mock_post:
+                _kysy("kysymys", asetelma={"Malli": "m", **lisa})
+            assert (mock_post.call_args.kwargs["json"].get("provider") == {"require_parameters": True}) is vaaditaan
+
     def test_openrouter_pyytaa_kustannustiedot(self):
         with patch.dict(os.environ, _ENV), \
              patch("llm.kutsu.requests.post", return_value=self._mock_vastaus("ok")) as mock_post:
