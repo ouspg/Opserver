@@ -173,7 +173,10 @@ def _aja_asetelma(tutkimus: dict, asetelma: dict, edistyminen_cb) -> tuple[int, 
                     menetetyt_erat += 1
                     menetetyt_kurssit += len(erä)
                 tulokset = kurssimuoto.siivoa_tulokset(tulokset, {k["KID"] for k in erä})
-                rivit = [(t["id"], bool(t.get("mukana")), t.get("perustelu", "")) for t in tulokset]
+                # Puuttuva tai väärin kirjoitettu avain (nähty: "mukina") ei ole hylkäys vaan
+                # vastaamatta jättö → kurssi tulee uudelleen seuraavalla passilla.
+                rivit = [(t["id"], t["mukana"], t.get("perustelu", "")) for t in tulokset
+                         if isinstance(t.get("mukana"), bool)]
                 mallit.tallenna_llm_luokitukset(tid, asetelma, rivit, tiiviste=tiiv)
                 saadut = {kid for kid, _, _ in rivit}
                 mukaan_nyt = sum(1 for _, m, _ in rivit if m)

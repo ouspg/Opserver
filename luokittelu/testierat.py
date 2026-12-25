@@ -73,7 +73,7 @@ def aja_testierat(tutkimus: dict, erakoko: int, montako_era: int,
         for tulos in kurssimuoto.siivoa_tulokset(tulokset, {k["KID"] for k in era}):
             testimallit.aseta_testiluokitus(
                 ajo=ajo_id, erakoko=erakoko, tid=tid, kid=tulos["id"],
-                mukana=bool(tulos.get("mukana")), perustelu=tulos.get("perustelu", ""),
+                mukana=m if isinstance(m := tulos.get("mukana"), bool) else None, perustelu=tulos.get("perustelu", ""),
                 malli=malli, tiiviste=tiiv,
             )
 

@@ -427,6 +427,21 @@ class TestLlmluokittelu:
             llmluokittelu.aja(tutkimus)
         assert nahdyt["max_workers"] == 7
 
+    def test_paatokseton_vastaus_ei_ole_hylkays(self):
+        """Väärin kirjoitettu avain tai merkkijono ei saa tallentua päätökseksi."""
+        kurssit = [{"KID": i, "KurssiNimi": "A", "OpsKuvaus": None} for i in (1, 2, 3)]
+        vastaus = '[{"id": 1, "mukina": true}, {"id": 2, "mukana": "false"}, {"id": 3, "mukana": false}]'
+        with patch("luokittelu.llmluokittelu.mallit.vaadi_asetelmat", return_value=[{"TMID": 1, "Malli": "a"}]), \
+             patch("luokittelu.llmluokittelu.mallit.hae_kurssit_idlla", return_value=kurssit), \
+             patch("luokittelu.llmluokittelu.mallit.hae_luokittelemattomat_kevyet",
+                   side_effect=[kurssit, kurssit[:2], kurssit[:2]]), \
+             patch("llm.kutsu.kysy", side_effect=[vastaus, vastaus]), \
+             patch("luokittelu.llmluokittelu.mallit.tallenna_llm_luokitukset") as tallenna, \
+             patch("luokittelu.llmluokittelu._lue_jarjestelmakehote", return_value="system"):
+            tulos = llmluokittelu.aja({"TID": 1, "Luokittelukehote": "Arvioi."})
+        assert tallenna.call_args_list[0].args[2] == [(3, False, "")]
+        assert tulos == (0, 1, 2)   # kaksi jää luokittelematta
+
     def _aja_kahdella(self, **kw):
         asetelmat = [{"TMID": 1, "Malli": "a", "Nimi": "a"}, {"TMID": 2, "Malli": "b", "Nimi": "b"}]
         kandidaatit = [{"KID": i, "KurssiNimi": "A", "OpsKuvaus": None} for i in (1, 2)]
