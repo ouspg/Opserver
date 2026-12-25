@@ -2,7 +2,7 @@
 from tietokanta.yhteys import yhteys
 from tietokanta._yhteiset import (
     _hae_arvo, _hae_kaikki, _hae_yksi, _kysely, _kattaa_turvallinen, _rajaus, _rivit_dikteina, _suorita,
-    META_ODOTTAA, luokitus_suppilo_sql, meta_hylkays_sql,
+    META_ODOTTAA, luokitus_suppilo_sql, meta_hylkays_sql, tulosrivi_sql,
 )
 
 
@@ -92,11 +92,12 @@ def hae_kaytetyt_mallit(tid: int) -> dict[str, list[tuple[str, int]]]:
     (ei .env-oletus): {"seulonta": [(malli, kursseja)], "arviointi": [(malli, vastauksia)]},
     yleisin ensin. Meta-suodatuksen ja ihmisen rivit (Malli NULL/'') eivät ole mukana."""
     rivit = _kysely(
-        """SELECT 'seulonta', Malli, COUNT(*) FROM Kurssiluokitus
+        f"""SELECT 'seulonta', Malli, COUNT(*) FROM Kurssiluokitus
            WHERE TID = %s AND Malli IS NOT NULL AND Malli <> '' GROUP BY Malli
            UNION ALL
            SELECT 'arviointi', Malli, COUNT(*) FROM Vastaukset
-           WHERE TID = %s AND Malli IS NOT NULL AND Malli <> '' GROUP BY Malli""",
+           WHERE TID = %s AND Malli IS NOT NULL AND Malli <> '' AND {tulosrivi_sql('Vastaukset')}
+           GROUP BY Malli""",
         (tid, tid), lambda kursori: kursori.fetchall(),
     )
     tulos: dict[str, list[tuple[str, int]]] = {"seulonta": [], "arviointi": []}

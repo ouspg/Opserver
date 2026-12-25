@@ -8,13 +8,17 @@ from tietokanta.vastaukset import sailyta_hyvaksytyt
 PONNISTUKSET = ("minimal", "low", "medium", "high")
 
 
-def muodosta_nimi(malli: str, ponnistus: str | None = None, lampotila: float | None = None) -> str:
-    """Asetelman näyttönimi; kertoo vain oletuksesta poikkeavat asetukset."""
+def muodosta_nimi(malli: str, ponnistus: str | None = None, lampotila: float | None = None,
+                  vertailu: bool = False) -> str:
+    """Asetelman näyttönimi; kertoo vain oletuksesta poikkeavat asetukset. Vertailumerkintä on
+    nimessä, jotta tutkimuksen oman mallin voi ajaa myös vertailuun (nimi on uniikki)."""
     osat = [malli]
     if ponnistus:
         osat.append(ponnistus)
     if lampotila is not None:
         osat.append(f"T{float(lampotila):g}")
+    if vertailu:
+        osat.append("vertailu")
     return " · ".join(osat)
 
 
@@ -26,18 +30,23 @@ def _normalisoi(rivi: dict) -> dict:
 
 
 def hae_asetelmat(tid: int) -> list[dict]:
-    """Tutkimuksen asetelmat, ensisijainen ensin."""
+    """Tutkimuksen kaikki asetelmat: ensisijainen ensin, vain vertailuun tarkoitetut lopuksi."""
     rivit = _hae_kaikki(
-        """SELECT TMID, TID, Malli, Ajatteluponnistus, Lampotila, Nimi, Jarjestys
-           FROM TutkimusMalli WHERE TID = %s ORDER BY Jarjestys, TMID""",
+        """SELECT TMID, TID, Malli, Ajatteluponnistus, Lampotila, Nimi, Jarjestys, VainVertailu
+           FROM TutkimusMalli WHERE TID = %s ORDER BY VainVertailu, Jarjestys, TMID""",
         (tid,),
     )
     return [_normalisoi(r) for r in rivit]
 
 
-def vaadi_asetelmat(tid: int) -> list[dict]:
-    """Asetelmat, ensisijainen ensin; virhe jos tutkimukselle ei ole valittu mallia."""
-    asetelmat = hae_asetelmat(tid)
+def vaadi_asetelmat(tid: int, vertailu: bool = False) -> list[dict]:
+    """Tutkimuksen tulokset tuottavat asetelmat, ensisijainen ensin; vertailu=True: vain vertailuun
+    tarkoitetut. Virhe, jos sellaisia ei ole valittu."""
+    asetelmat = [a for a in hae_asetelmat(tid) if bool(a.get("VainVertailu")) == vertailu]
+    if not asetelmat and vertailu:
+        raise EnvironmentError(
+            "Tutkimuksella ei ole vertailumalleja — lisää malli tyypillä \"vain vertailu\" "
+            "(Tutkimusten hallinta → Muokkaa tutkimusta → Mallit).")
     if not asetelmat:
         raise EnvironmentError(
             "Tutkimukselle ei ole valittu LLM-mallia — lisää malli tutkimuksen "
@@ -74,19 +83,20 @@ def aseta_asetelmat(tid: int, asetelmat: list[dict]) -> None:
                 else:
                     ponnistus = a.get("Ajatteluponnistus") or None
                     lampotila = a.get("Lampotila")
+                    vertailu = bool(a.get("VainVertailu"))
                     kursori.execute(
-                        """INSERT INTO TutkimusMalli (TID, Malli, Ajatteluponnistus, Lampotila, Nimi, Jarjestys)
-                           VALUES (%s, %s, %s, %s, %s, %s)""",
+                        """INSERT INTO TutkimusMalli (TID, Malli, Ajatteluponnistus, Lampotila, Nimi, Jarjestys, VainVertailu)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s)""",
                         (tid, a["Malli"], ponnistus, lampotila,
-                         muodosta_nimi(a["Malli"], ponnistus, lampotila), jarjestys),
+                         muodosta_nimi(a["Malli"], ponnistus, lampotila, vertailu), jarjestys, vertailu),
                     )
 
 
 def kopioi_asetelmat(kursori, lahde_tid: int, uusi_tid: int) -> None:
     """Kopioi asetelmat toiseen tutkimukseen (monistus) kutsujan transaktiossa."""
     kursori.execute(
-        """INSERT INTO TutkimusMalli (TID, Malli, Ajatteluponnistus, Lampotila, Nimi, Jarjestys)
-           SELECT %s, Malli, Ajatteluponnistus, Lampotila, Nimi, Jarjestys
+        """INSERT INTO TutkimusMalli (TID, Malli, Ajatteluponnistus, Lampotila, Nimi, Jarjestys, VainVertailu)
+           SELECT %s, Malli, Ajatteluponnistus, Lampotila, Nimi, Jarjestys, VainVertailu
            FROM TutkimusMalli WHERE TID = %s ORDER BY Jarjestys, TMID""",
         (uusi_tid, lahde_tid),
     )

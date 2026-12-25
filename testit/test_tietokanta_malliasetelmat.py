@@ -8,6 +8,7 @@ def test_nimi_kertoo_vain_poikkeavat_asetukset():
     assert ma.muodosta_nimi("a/b") == "a/b"
     assert ma.muodosta_nimi("a/b", "low") == "a/b · low"
     assert ma.muodosta_nimi("a/b", None, 0) == "a/b · T0"
+    assert ma.muodosta_nimi("a/b", "low", vertailu=True) == "a/b · low · vertailu"
     assert ma.muodosta_nimi("a/b", "high", Decimal("0.70")) == "a/b · high · T0.7"
 
 
@@ -18,7 +19,7 @@ def test_hae_asetelmat_muuntaa_lampotilan_floatiksi(mock_yhteys):
     rivit = ma.hae_asetelmat(5)
     assert rivit[0]["Lampotila"] == 0.5 and isinstance(rivit[0]["Lampotila"], float)
     assert rivit[1]["Lampotila"] is None
-    assert "ORDER BY Jarjestys, TMID" in kursori.execute.call_args.args[0]
+    assert "ORDER BY VainVertailu, Jarjestys, TMID" in kursori.execute.call_args.args[0]
 
 
 def test_vaadi_ensisijainen_ilman_asetelmia_nostaa(mock_yhteys):
@@ -42,7 +43,7 @@ def test_aseta_asetelmat_synkronoi_yhdessa_transaktiossa(mock_yhteys):
     assert "DELETE" in kutsut[0][0] and "NOT IN (%s)" in kutsut[0][0] and kutsut[0][1] == (5, 3)
     assert "UPDATE TutkimusMalli SET Jarjestys" in kutsut[1][0] and kutsut[1][1] == (0, 5, 3)
     assert "INSERT INTO TutkimusMalli" in kutsut[2][0]
-    assert kutsut[2][1] == (5, "a/b", None, 0.0, "a/b · T0", 1)   # tyhjä ponnistus → NULL
+    assert kutsut[2][1] == (5, "a/b", None, 0.0, "a/b · T0", 1, False)   # tyhjä ponnistus → NULL
 
 
 def test_aseta_tyhja_lista_poistaa_kaikki(mock_yhteys):

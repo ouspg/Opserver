@@ -112,6 +112,12 @@ INSERTillä per kutsu kutsujan pääsäikeessä, eikä tietokantaa käytetä sä
 - Kun mallien määrä on yksi, mikään WebUI- tai CLIUI-näkymä ei muutu, eikä kiistoja synny.
 - Kun malleja on enemmän kuin yksi, vertailutila on päällä: kiistat, rinnakkaiset vastaukset,
   Mallivertailu-välilehti ja raportin vertailuosio tulevat käyttöön.
+- **Vain vertailu** (`TutkimusMalli.VainVertailu`, migraatio 032): kun HITL on jo tehty, uudet mallit
+  lisätään tutkimukseen tyypillä "vain vertailu" ja ajetaan CLIUI:n valinnalla "Aja mallivertailu
+  (ei muutoksia tuloksiin)" (luokittelu ja arviointi erikseen). Päätökset ja vastaukset tallentuvat
+  tauluihin `LlmLuokitus` ja `Vastaukset`, mutta tutkimuksen tulokset, kiistat, raportti ja WebUI eivät
+  muutu (`tulosrivi_sql`). Tavallinen ajo ei aja vertailumalleja, eikä niiden määrä kytke yllä kuvattua
+  usean mallin tilaa päälle. Tutkimuksen oman mallin voi lisätä myös vertailuun: alkuperäinen tulos säilyy.
 - Uuden asetelman voi lisätä valmiiseen tutkimukseen. Ajot ovat idempotentteja ja
   asetelmakohtaisia, joten uudelleenajo ajaa vain uuden asetelman puuttuvat rivit.
 - Toistoja (saman asetelman ajaminen useaan kertaan hajonnan mittaamiseksi) ei toteuteta ensimmäiseen
@@ -363,6 +369,11 @@ Kun malleja on enemmän kuin yksi:
 - **Jäädytä syöte:** älä aja hakua koeajojen aikana, koska `KurssiKuvaus` päivittyisi kesken
   vertailun. Kehotteet pidetään samoina kaikille malleille (`Kehotetiiviste` sama), ja eräkoko on
   sama ja kirjataan.
+- **Vertailu "ei muutoksia" -ajona (päätetty 25.12.2026, korvaa alla olevan järjestyksen ESR-tutkimuksessa):**
+  kaikki vertailtavat mallit, myös alkuperäinen, lisätään tyypillä "vain vertailu". "Aja kaikki LLM-ajot
+  uudelleen" -toimintoa ei käytetä, koska se merkitsee myös tutkimuksen omat tulokset uudelleen ajettaviksi.
+- **Pohjatotuus (päätetty 25.12.2026):** HITL:n jälkeinen lopputila kaikille LLM:n luokittelemille kursseille.
+  Ihmiset ovat sisällyttäneet mallin virheellisesti hylkäämät kurssit, joten myös hylkäys on pohjatotuutta.
 - **Kaikki ajot uudelleen (päätetty 23.12.2026):** myös alkuperäinen malli ajetaan uudelleen, koska
   kurssiteksti on muuttunut (#141–#143) vaikka kehotetiiviste ei. Järjestys: lisää ensin kaikki
   asetelmat, valitse sitten CLIUI:n Luokittele-valikosta "Aja kaikki LLM-ajot uudelleen", aja luokittelu,

@@ -226,6 +226,7 @@
   `UusiTila` tinyint(1) NOT NULL
   `VTID` int NOT NULL AUTO_INCREMENT
   `Vaihe` varchar(20) NOT NULL
+  `VainVertailu` tinyint(1) NOT NULL DEFAULT '0'
   `VasID` int NOT NULL AUTO_INCREMENT
   `Vastaus` text
   `Vastaus` text

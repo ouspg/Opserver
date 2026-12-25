@@ -217,6 +217,7 @@ CREATE TABLE IF NOT EXISTS `TutkimusMalli` (
   `Lampotila` decimal(3,2) DEFAULT NULL,
   `Nimi` varchar(200) NOT NULL,
   `Jarjestys` int NOT NULL DEFAULT '0',
+  `VainVertailu` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`TMID`),
   UNIQUE KEY `uniikki_tid_nimi` (`TID`,`Nimi`),
   CONSTRAINT `TutkimusMalli_ibfk_1` FOREIGN KEY (`TID`) REFERENCES `Tutkimus` (`TID`) ON DELETE CASCADE

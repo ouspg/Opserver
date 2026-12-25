@@ -26,13 +26,12 @@ class Vaihe:
     ei_eria: str                  # viesti kun testierässä ei ollut ajettavaa
 
 
-def malli_kaytettavissa(stdscr, tutkimus: dict) -> bool:
-    """Esitarkistus ennen LLM-kutsuja: tutkimuksella on asetelma ja sen mallit ovat saatavilla."""
+def malli_kaytettavissa(stdscr, tutkimus: dict, vertailu: bool = False) -> bool:
+    """Esitarkistus ennen LLM-kutsuja: ajettavia asetelmia on ja niiden mallit ovat saatavilla."""
     from llm import mallitiedot
     from tietokanta import mallit
     try:
-        mallit.vaadi_ensisijainen_asetelma(tutkimus["TID"])
-        for asetelma in mallit.hae_asetelmat(tutkimus["TID"]):
+        for asetelma in mallit.vaadi_asetelmat(tutkimus["TID"], vertailu):
             mallitiedot.tarkista_saatavuus(asetelma["Malli"])
         return True
     except Exception as e:

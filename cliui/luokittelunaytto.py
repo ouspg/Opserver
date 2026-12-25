@@ -32,6 +32,7 @@ def _luokittele(stdscr, tutkimus: dict) -> None:
     toiminnot = [
         ("Aja meta-suodatus", _aja_meta),
         ("Aja LLM-luokittelu", _aja_llm),
+        ("Aja mallivertailu (ei muutoksia tuloksiin)", lambda s, t: _aja_llm(s, t, vain_vertailu=True)),
         ("Aja LLM-testierä kirjaten tilastot", lambda s, t: llmvaihe.aja_testiera(s, t, _vaihe())),
         ("Muokkaa LLM-luokittelun asetuksia", lambda s, t: llmvaihe.muokkaa_asetukset(s, t, _vaihe())),
         ("Siirrä testiajo varsinaiseen aineistoon", lambda s, t: llmvaihe.siirra_testiajo(s, t, _vaihe())),
@@ -82,7 +83,7 @@ def _aja_meta(stdscr, tutkimus: dict) -> None:
     nayta_viesti(stdscr, "", 7)
 
 
-def _aja_llm(stdscr, tutkimus: dict) -> None:
+def _aja_llm(stdscr, tutkimus: dict, vain_vertailu: bool = False) -> None:
     from luokittelu import llmluokittelu
     from tietokanta import testimallit
     piirra_otsikko(stdscr, f"LLM-luokittelu — {tutkimus['LuokittelunNimi']}")
@@ -92,13 +93,14 @@ def _aja_llm(stdscr, tutkimus: dict) -> None:
 
     # Varoita siirtämättömistä testiajoista: ne käsiteltäisiin nyt uudelleen
     # (tokeneita hukkaan), ellei niitä siirretä ensin varsinaiseen aineistoon.
-    siirrettavat = testimallit.hae_siirrettavat_ajot_luokittelu(tid, tiiv)
+    # Testierät ajetaan ensisijaisella mallilla, joten ne eivät koske vertailuajoa.
+    siirrettavat = [] if vain_vertailu else testimallit.hae_siirrettavat_ajot_luokittelu(tid, tiiv)
     if not llmvaihe.kasittele_siirrettavat(stdscr, _vaihe(), siirrettavat):
         return
     piirra_otsikko(stdscr, f"LLM-luokittelu — {tutkimus['LuokittelunNimi']}")
 
     try:
-        uudet, vanhentuneet = llmluokittelu.laske_tyo(tutkimus, tiiv)
+        uudet, vanhentuneet = llmluokittelu.laske_tyo(tutkimus, tiiv, vain_vertailu)
     except EnvironmentError as e:  # ei malliasetelmia
         nayta_viesti(stdscr, str(e))
         return
@@ -108,7 +110,12 @@ def _aja_llm(stdscr, tutkimus: dict) -> None:
         return
 
     # Varoita kustannusvaikutuksesta, jos kehotteen tai mallien muutos pakottaa uudelleenajon
-    if vanhentuneet > 0:
+    if vain_vertailu:
+        if valitse_listasta(stdscr, "Mallivertailu — tutkimuksen päätökset eivät muutu",
+                            [f"Aja LLM: {uudet + vanhentuneet} luokitusta (kaikki vertailumallit) — LLM-kuluja",
+                             "Peruuta"]) != 0:
+            return
+    elif vanhentuneet > 0:
         valinta = valitse_listasta(
             stdscr,
             "LLM-luokittelu — kehote tai mallit ovat muuttuneet",
@@ -122,7 +129,7 @@ def _aja_llm(stdscr, tutkimus: dict) -> None:
 
     # Esitarkistus: malli on saatavilla ennen kuin aloitetaan LLM-kutsut.
     # Ohitetaan jos valintakehote on tyhjä → meta-luokittelu ei käytä LLM:ää.
-    if (tutkimus.get("Luokittelukehote") or "").strip() and not llmvaihe.malli_kaytettavissa(stdscr, tutkimus):
+    if (tutkimus.get("Luokittelukehote") or "").strip() and not llmvaihe.malli_kaytettavissa(stdscr, tutkimus, vain_vertailu):
         return
 
     # Tyhjennä vahvistusvalikon / testiajovaroituksen jäänteet ennen ajonäkymää.
@@ -196,7 +203,7 @@ def _aja_llm(stdscr, tutkimus: dict) -> None:
     except Exception:
         fd = vanha_termios = None  # ctrl-s pois päältä; getch ei kysele
     try:
-        mukana, hylätty, luokittelematta = llmluokittelu.aja(tutkimus, edistyminen, asetelma_vaihtui)
+        mukana, hylätty, luokittelematta = llmluokittelu.aja(tutkimus, edistyminen, asetelma_vaihtui, vain_vertailu)
     except EnvironmentError as e:
         nayta_viesti(stdscr, f"Virhe: {e}")
         return
@@ -221,12 +228,14 @@ def _aja_llm(stdscr, tutkimus: dict) -> None:
     stdscr.addstr(4, 0, f"Hylätty:       {hylätty}")
     if luokittelematta:
         stdscr.addstr(5, 0, f"Luokittelematta jäi: {luokittelematta} (LLM ei antanut päätöstä — pienennä LUOKITTELU_ERAKOKO)")
-    if vertailu[0]:
+    if vain_vertailu:
+        stdscr.addstr(6, 0, "Luvut ovat vertailumallien päätösten summia. Tutkimuksen päätökset eivät muuttuneet.")
+    elif vertailu[0]:
         kiistat = mallit.laske_kiistanalaiset(tid)
         stdscr.addstr(6, 0, "Luvut ovat kaikkien mallien päätösten summia.")
         stdscr.addstr(7, 0, f"Kiistanalaisia kursseja: {kiistat}"
                             + (" — ratkaise WebUI:ssa ennen arviointia" if kiistat else ""))
-    nayta_viesti(stdscr, "", 9 if vertailu[0] else 7)
+    nayta_viesti(stdscr, "", 9 if vertailu[0] or vain_vertailu else 7)
 
 
 def _testiera_raportti(tulos: dict, erakoko: int) -> list[str]:

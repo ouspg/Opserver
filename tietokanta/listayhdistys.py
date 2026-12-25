@@ -8,13 +8,13 @@ JSON-merkkijonojen vertailu on binääristä (utf8mb4_bin), joten "ai" ≠ "AI".
 import json
 
 from tietokanta.yhteys import yhteys
-from tietokanta._yhteiset import _hae_kaikki, _lisaa_rivit
+from tietokanta._yhteiset import _hae_kaikki, _lisaa_rivit, tulosrivi_sql
 
 _ERAKOKO = 500
 
 
 def hae_lista_arvomaarat(tid: int, kysidt: list[int]) -> dict[int, dict[str, int]]:
-    """{KysID: {arvo: mainintojen määrä}} tutkimuksen vastauksista (LLM + ihmiset).
+    """{KysID: {arvo: mainintojen määrä}} tutkimuksen vastauksista (LLM + ihmiset, ei vertailumalleja).
     Ryhmittely binäärisellä kollaatiolla: oletus-(ai_ci) yhdistäisi "ai" ja "AI"."""
     if not kysidt:
         return {}
@@ -25,6 +25,7 @@ def hae_lista_arvomaarat(tid: int, kysidt: list[int]) -> dict[int, dict[str, int
                  JSON_TABLE(v.Lista, '$[*]' COLUMNS (
                      arvo VARCHAR(1000) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PATH '$')) j
             WHERE v.TID = %s AND v.KysID IN ({paikat}) AND v.Lista IS NOT NULL
+              AND {tulosrivi_sql('v')}
               AND j.arvo IS NOT NULL
             GROUP BY v.KysID, j.arvo""",
         (tid, *kysidt),

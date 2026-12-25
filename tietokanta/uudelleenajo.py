@@ -10,7 +10,7 @@ _ERA = 500  # kurssia per UPDATE
 # loi LlmLuokitus-rivit vanhoista päätöksistä. Sitä vanhempi tulos on voitu tehdä vanhalla tekstillä.
 _RAJAMIGRAATIO = "migraatio_028.sql"
 
-_VERTAILU = "(SELECT COUNT(*) FROM TutkimusMalli WHERE TID = %s) > 1"
+_VERTAILU = "(SELECT COUNT(*) FROM TutkimusMalli WHERE TID = %s AND NOT VainVertailu) > 1"
 
 
 def laske_tulokset(tid: int) -> tuple[int, int]:

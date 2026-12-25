@@ -2,7 +2,7 @@
 from tietokanta.yhteys import yhteys
 from tietokanta._yhteiset import (
     VASTAUS_PAIVITYS, _hae_arvo, _hae_kaikki, _json, _lisaa_rivit, _pura_json, _rivit_dikteina,
-    _suorita, _tutkimus_kurssi_scope,
+    _suorita, _tutkimus_kurssi_scope, tulosrivi_sql,
 )
 
 
@@ -63,8 +63,8 @@ def hyvaksy_vastaus(tid: int, kid: int, kysid: int, nimi: str, sahkoposti: str |
     eli ensisijaisimman vastanneen asetelman rivi (sama järjestys kuin hae_vastaukset).
     """
     _suorita(
-        """UPDATE Vastaukset SET HyvaksyjaNimi = %s, HyvaksyjaSahkoposti = %s
-           WHERE TID = %s AND KID = %s AND KysID = %s AND Malli IS NOT NULL
+        f"""UPDATE Vastaukset SET HyvaksyjaNimi = %s, HyvaksyjaSahkoposti = %s
+           WHERE TID = %s AND KID = %s AND KysID = %s AND Malli IS NOT NULL AND {tulosrivi_sql('Vastaukset')}
            ORDER BY (SELECT tm.Jarjestys FROM TutkimusMalli tm WHERE tm.TMID = Vastaukset.TMID), TMID
            LIMIT 1""",
         (nimi, sahkoposti or None, tid, kid, kysid),
@@ -132,7 +132,7 @@ def hae_vastaus_tiivisteet(tid: int, asetelma: dict | None = None) -> dict[tuple
     asetelma (vertailu): vain sen omalla mallilla tuotetut vastaukset. Ihmisen rivit eivät
     ole mukana, koska mallit ajetaan myös ihmisen korjaamiin (juuri niihin verrataan).
     """
-    ehto, params = ("", (tid,)) if asetelma is None else (
+    ehto, params = (f" AND {tulosrivi_sql('v')}", (tid,)) if asetelma is None else (
         " AND v.TMID = %s AND v.Malli = %s", (tid, asetelma["TMID"], asetelma["Malli"]))
     with yhteys() as yht:
         with yht.cursor() as kursori:
@@ -167,7 +167,7 @@ def poista_vastaukset_kysymykselta(kysid: int) -> None:
 
 
 def hae_vastaukset(tid: int, vain_mukana: bool = False, kidit: list[int] | None = None) -> list[dict]:
-    """Tutkimuksen vastaukset: sekä LLM:n että ihmisten korjaukset.
+    """Tutkimuksen vastaukset: sekä LLM:n että ihmisten korjaukset (ei vertailumallien vastauksia).
 
     Rivin alkuperä: Malli IS NULL → ihmisen korjaus, muuten LLM:n vastaus
     (ks. migraatio_022). Saman (kysymys, kurssi) -parin sisällä ensin ihmisen rivit
@@ -192,7 +192,7 @@ def hae_vastaukset(tid: int, vain_mukana: bool = False, kidit: list[int] | None 
                 FROM Vastaukset v
                 LEFT JOIN TutkimusMalli tm ON tm.TMID = v.TMID
                 {mukana_join}
-                WHERE v.TID = %s{kid_ehto}
+                WHERE v.TID = %s AND {tulosrivi_sql('v')}{kid_ehto}
                 ORDER BY v.KID, v.KysID, (v.Malli IS NULL) DESC, tm.Jarjestys, v.TMID, v.Aikaleima DESC
             """, (tid, *(kidit or [])))
             rivit = _rivit_dikteina(kursori)
@@ -220,9 +220,11 @@ def _arvioimattomat_ehto(tid: int) -> tuple[str, tuple]:
         FROM Kurssi k
         JOIN Kurssiluokitus kl ON k.KID = kl.KID AND kl.TID = %s AND kl.Mukana = 1
         LEFT JOIN Kysymykset ky ON ky.TID = %s
-        LEFT JOIN TutkimusMalli tm ON tm.TID = %s
+        LEFT JOIN TutkimusMalli tm ON tm.TID = %s AND NOT tm.VainVertailu
         LEFT JOIN Vastaukset v ON v.KID = k.KID AND v.KysID = ky.KysID AND v.Vastaus <> ''
-             AND (v.TMID = tm.TMID OR (SELECT COUNT(*) FROM TutkimusMalli WHERE TID = %s) <= 1)
+             AND {tulosrivi_sql('v')}
+             AND (v.TMID = tm.TMID
+                  OR (SELECT COUNT(*) FROM TutkimusMalli WHERE TID = %s AND NOT VainVertailu) <= 1)
         {where_sql}
         GROUP BY k.KID
         HAVING COUNT(DISTINCT v.KysID, COALESCE(tm.TMID, 0)) < COUNT(DISTINCT ky.KysID, COALESCE(tm.TMID, 0))
@@ -253,6 +255,7 @@ def laske_kiistanalaiset_vastaukset(tid: int) -> int:
             JOIN Kysymykset ky ON ky.KysID = v.KysID
             JOIN Kurssiluokitus kl ON kl.TID = v.TID AND kl.KID = v.KID AND kl.Mukana = 1
             WHERE v.TID = %s AND {_vastattu_sql("v")} AND {_vastattu_sql("e")}
+              AND {tulosrivi_sql("v")} AND {tulosrivi_sql("e")}
               AND CASE ky.Luokittelu
                     WHEN 'luokittelu' THEN NOT (v.Luokka <=> e.Luokka)
                     WHEN 'asteikko' THEN NOT (v.Pisteet <=> e.Pisteet)
