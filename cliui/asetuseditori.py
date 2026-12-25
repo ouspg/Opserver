@@ -32,7 +32,7 @@ def muokkaa_asetuksia(stdscr, otsikko: str, maaritykset: list[dict]) -> None:
 
 # Jaetut LLM-kutsun asetukset (näkyvät molemmissa valikoissa)
 _JAETUT = [
-    {"avain": "LLM_MAX_TOKENIT", "kuvaus": "Max output -tokenit", "tyyppi": "int", "oletus": 4096},
+    {"avain": "LLM_MAX_TOKENIT", "kuvaus": "Max output -tokenit (alkuraja, nousee itse katketessa)", "tyyppi": "int", "oletus": 4096},
     {"avain": "LLM_TAHDISTUS_FREE_S", "kuvaus": "Tahdistusväli, free-malli (s)", "tyyppi": "float", "oletus": 3.5},
     {"avain": "LLM_TAHDISTUS_MAKSU_S", "kuvaus": "Tahdistusväli, maksullinen malli (s)", "tyyppi": "float", "oletus": 0.5},
 ]

@@ -23,6 +23,7 @@ class TestKysy:
         """Nollaa viive- ja tahdistustila ja korvaa time.sleep mockilla joka testissä."""
         kutsu._viive_s = kutsu._ALKUVIIVE_S
         kutsu._edellinen_pyynto = 0.0
+        kutsu._tokenirajat.clear()
         with patch("llm.kutsu.time.sleep") as mock_uni:
             yield mock_uni
 
@@ -60,6 +61,44 @@ class TestKysy:
         assert "max_tokens" in oletus.kwargs["json"]
         assert "max_tokens" not in rajaton.kwargs["json"]
         assert rajaton.kwargs["timeout"] > oletus.kwargs["timeout"]
+
+    def _aja_katkeavilla(self, vastaukset, mallin_katto=None, kutsuja=1, **kw):
+        """vastaukset: (teksti, finish_reason) → (kysy-tulokset, lähetetyt max_tokens-arvot)."""
+        mockit = []
+        for teksti, syy in vastaukset:
+            v = self._mock_vastaus(teksti)
+            v.json.return_value["choices"][0]["finish_reason"] = syy
+            v.json.return_value["usage"] = {"completion_tokens": 7, "cost": 0.01}
+            mockit.append(v)
+        with patch.dict(os.environ, {**_ENV, "LLM_MAX_TOKENIT": "4096"}), \
+             patch("llm.kutsu.mallitiedot.hae_malli_tiedot",
+                   return_value={"top_provider": {"max_completion_tokens": mallin_katto}}), \
+             patch("llm.kutsu.requests.post", side_effect=mockit) as mock_post:
+            tulokset = [_kysy("kysymys", **kw) for _ in range(kutsuja)]
+        return tulokset, [k.kwargs["json"].get("max_tokens") for k in mock_post.call_args_list]
+
+    def test_katkennut_vastaus_nostaa_tokenirajaa_ja_raja_muistetaan(self):
+        """Ajatteleva malli voi katketa myös ilman sisältöä (None)."""
+        tulokset, rajat = self._aja_katkeavilla(
+            [("[{", "length"), (None, "length"), ("ok", "stop"), ("ok2", "stop")], kutsuja=2)
+        assert tulokset == ["ok", "ok2"]
+        assert rajat == [4096, 16384, 65536, 65536]
+        assert kutsu.hae_viimeisin_kaytto()["max_tokens"] == 65536
+
+    def test_tokeniraja_ei_ylita_mallin_kattoa(self):
+        tulokset, rajat = self._aja_katkeavilla([("a", "length"), ("b", "length")], mallin_katto=8192)
+        assert tulokset == ["b"]   # katto vastassa → katkennut vastaus kutsujalle kuten ennen
+        assert rajat == [4096, 8192]
+
+    def test_rajaton_ei_yrita_uudelleen_katkenneena(self):
+        assert self._aja_katkeavilla([("a", "length")], rajaton=True) == (["a"], [None])
+
+    def test_katkennut_kutsu_kirjataan_kustannuksineen(self):
+        with patch("llm.kutsu.malliasetelmat.kirjaa_llm_kutsu") as kirjaa:
+            self._aja_katkeavilla([("a", "length"), ("ok", "stop")],
+                                  asetelma={"Malli": "m", "TID": 1, "TMID": 2})
+        assert [k.args[4] for k in kirjaa.call_args_list] == [False, True]
+        assert [k.kwargs["kaytto"]["cost"] for k in kirjaa.call_args_list] == [0.01, 0.01]
 
     def test_kysy_kayttaa_oletusjarjestelmakehotetta(self):
         with patch.dict(os.environ, _ENV), \

@@ -37,7 +37,7 @@ def kysy_json(viesti: str, jarjestelma: str, vakaa_prefix: str, jasenna, uusinta
 def token_mittaus() -> dict:
     """Viimeisimmän kutsun token-käyttö suhteessa ulostulokattoon (testierät)."""
     kaytto = kutsu.hae_viimeisin_kaytto()
-    katto = asetukset.lue_int("LLM_MAX_TOKENIT", kutsu._MAX_TOKENIT)
+    katto = kaytto.get("max_tokens") or asetukset.lue_int("LLM_MAX_TOKENIT", kutsu._MAX_TOKENIT)
     ulostulo = kaytto.get("completion_tokens")
     return {
         "syote_tokenit": kaytto.get("prompt_tokens"),

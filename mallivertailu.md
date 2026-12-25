@@ -71,6 +71,8 @@ CREATE TABLE TutkimusMalli (                  -- yksi rivi = yksi malliasetelma
   listasynonyymit (`raportti/listasynonyymit.py`) ja raportin vertailuosion proosan.
 - Yleisiksi (`.env`) jäävät: `LLM_PROVIDER`, `LLM_API_KEY`, tahdistus, rinnakkaisuus ja
   `LLM_MAX_TOKENIT`. Ne ovat ajoasetuksia, eivät koeasetelman muuttujia.
+  `LLM_MAX_TOKENIT` on alkuraja: jos vastaus katkeaa siihen, `kutsu.py` nostaa mallin rajan
+  nelinkertaiseksi (enintään 65 536 tai mallin oma katto) ja uusii pyynnön.
   `.env`:n `LLM_MODEL` jää vain uuden tutkimuksen oletukseksi.
 - `llm/kutsu.py`: `kysy(..., asetelma: dict)` on pakollinen parametri (malli, ponnistus, lämpötila),
   eikä malli enää tule ympäristöstä. `reasoning` ja `temperature` lähetetään vain, kun ne on asetettu.
